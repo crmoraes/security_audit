@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Mac Security Audit 4.2.0 — User Guide</title>
+<style>
+:root{color-scheme:light;--bg:#f6f7f8;--paper:#fff;--text:#17232e;--muted:#596775;--line:#dce3e8;--teal:#096965;--soft:#e5f4f1;--code:#17232d;--codeText:#e9f4f4;--warn:#8b4e13;--warnBg:#fff5e5;--danger:#a12532}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a20;--paper:#1b2831;--text:#edf4f7;--muted:#b0c1ca;--line:#384950;--teal:#75e0ca;--soft:#24443e;--code:#111a21;--codeText:#edf4f7;--warn:#ffca8f;--warnBg:#392e20;--danger:#ff9ca8}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:var(--bg);color:var(--text);font:15px/1.67 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;margin:0}a{color:var(--teal)}.layout{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1450px;margin:auto;min-height:100vh}.sidebar{background:var(--paper);border-right:1px solid var(--line);padding:28px 20px;position:sticky;top:0;height:100vh;overflow:auto}.brand{display:flex;gap:12px;align-items:center;margin-bottom:32px;font-weight:750;line-height:1.25}.brand small{color:var(--muted);font-weight:500}.logo{display:grid;place-items:center;flex:none;border-radius:12px;background:var(--soft);color:var(--teal);height:44px;width:44px;font-size:20px}.sidebar nav a{display:block;text-decoration:none;color:var(--muted);padding:9px 10px;border-radius:7px;line-height:1.35;font-size:13px}.sidebar nav a:hover,.sidebar nav a:focus{color:var(--teal);background:var(--soft)}main{padding:44px 50px 80px;max-width:1120px;min-width:0}.eyebrow{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.11em;color:var(--teal)}h1{font-size:clamp(32px,4vw,48px);line-height:1.1;letter-spacing:-1.7px;margin:9px 0 14px}h2{font-size:25px;line-height:1.25;letter-spacing:-.5px;margin:0 0 15px}h3{font-size:17px;margin:24px 0 9px}p{margin:0 0 12px}.lead{font-size:18px;color:var(--muted);max-width:760px}.hero{padding:30px 32px;background:var(--paper);border:1px solid var(--line);border-radius:16px;margin-bottom:24px}.meta{display:flex;gap:9px;flex-wrap:wrap;margin-top:19px}.tag{font-size:12px;font-weight:650;border:1px solid var(--line);padding:3px 9px;border-radius:6px;color:var(--muted)}section{padding:26px 0;border-bottom:1px solid var(--line)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 18px}.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px}.card h3{margin:0 0 6px}.card p{margin:0;color:var(--muted);font-size:14px}.note{background:var(--soft);border-left:4px solid var(--teal);padding:13px 16px;margin:16px 0;border-radius:0 8px 8px 0}.warning{background:var(--warnBg);border-color:var(--warn)}.warning strong{color:var(--warn)}.codebox{position:relative;margin:12px 0 15px;background:var(--code);color:var(--codeText);border-radius:10px;overflow:hidden}.codehead{font-size:12px;color:#a8c4c9;padding:8px 14px;border-bottom:1px solid #40505b;display:flex;align-items:center;justify-content:space-between;gap:10px}.copy{font:inherit;background:#2f424a;border:1px solid #536970;color:#e9f4f4;padding:4px 10px;border-radius:5px;cursor:pointer}.copy:hover{background:#435d61}pre{margin:0;padding:14px;overflow:auto;line-height:1.55;font-size:13px;tab-size:2}code{font-family:SFMono-Regular,Menlo,Consolas,monospace;font-size:.93em}p code,li code,td code{background:var(--soft);color:var(--teal);padding:2px 4px;border-radius:4px;overflow-wrap:anywhere}ol,ul{padding-left:23px;margin:8px 0 14px}li{margin:7px 0}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper);margin:14px 0}table{border-collapse:collapse;width:100%;text-align:left;line-height:1.5}th,td{padding:11px 13px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--soft);font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}td{font-size:14px}tr:last-child td{border-bottom:0}.severity{display:inline-block;border-radius:5px;border:1px solid currentColor;font-size:12px;padding:2px 7px;font-weight:650;white-space:nowrap}.critical{color:var(--danger)}.high{color:var(--warn)}.medium{color:var(--warn)}.low{color:var(--teal)}.info{color:var(--muted)}.flow{display:grid;grid-template-columns:1fr 24px 1fr 24px 1fr;gap:6px;align-items:center;margin:16px 0}.flow .card{text-align:center;min-height:110px}.arrow{text-align:center;font-size:20px;color:var(--teal)}.checklist{list-style:none;padding:0}.checklist li{display:flex;gap:10px;align-items:flex-start}.checklist input{margin-top:6px;accent-color:var(--teal)}details{padding:12px 15px;background:var(--paper);border:1px solid var(--line);border-radius:9px;margin:9px 0}summary{cursor:pointer;font-weight:675}details p{margin:8px 0 0}input[type=search]{font:inherit;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--paper);color:var(--text);width:100%;max-width:450px}footer{font-size:13px;color:var(--muted);margin-top:22px}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--teal);outline-offset:3px}.print{margin-top:20px;color:var(--teal);background:none;border:1px solid var(--line);border-radius:7px;padding:8px 12px;font:inherit;cursor:pointer}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:15px 20px}.brand{margin:0 0 12px}.sidebar nav{display:flex;overflow:auto;gap:3px}.sidebar nav a{white-space:nowrap}.print{display:none}main{padding:24px 20px}}@media(max-width:560px){main{padding:18px 12px}.hero{padding:20px 16px}.grid{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.arrow{transform:rotate(90deg)}.flow .card{min-height:auto}h2{font-size:22px}}@media print{.layout{display:block}.sidebar,.copy,.print{display:none}main{padding:0;max-width:none}body{background:white;color:black}.card,.hero,.codebox{break-inside:avoid}.codebox{background:white;color:black;border:1px solid #aaa}.codehead{color:#444}pre{white-space:pre-wrap;overflow-wrap:anywhere}section{break-inside:auto}a{color:black}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar"><div class="brand"><div class="logo" aria-hidden="true">⌘</div><div>Mac Security Audit<br><small>4.2.0 · User guide</small></div></div>
+<nav aria-label="Guide contents">
+<a href="#start">Quick start</a><a href="#setup">Setup & permissions</a><a href="#scans">Scan recipes</a><a href="#report">Read the report</a><a href="#baseline">Baseline comparison</a><a href="#intelligence">Threat intelligence</a><a href="#options">Command reference</a><a href="#verify">Verify your scan</a><a href="#troubleshoot">Troubleshooting</a><a href="#response">Next steps & privacy</a>
+</nav><button class="print" onclick="window.print()">Print / save PDF</button></aside>
+<main>
+<header class="hero"><div class="eyebrow">Operating guide · Version 4.2.0</div><h1>Scan your Mac.<br>Understand the findings.</h1><p class="lead">A practical reference for collecting local security evidence, reviewing the interactive HTML report, comparing scans and checking that a scan completed correctly.</p><div class="meta"><span class="tag">macOS</span><span class="tag">Python 3.9+</span><span class="tag">Read-only collection</span><span class="tag">HTML + optional JSON</span></div></header>
+<section id="start"><h2>Quick start</h2>
+<p>Use a Terminal window on your Mac. Save the Python file and keep reports in a private directory. Clone this repository and run the commands from its folder. If you downloaded the Python file separately, open Terminal in the folder where you saved it.</p>
+<div class="codebox"><div class="codehead">Terminal · preparation</div><pre><code>git clone https://github.com/crmoraes/security_audit.git
+cd security_audit
+python3 --version
+python3 mac_security_audit_v4.py --self-test</code></pre></div>
+<p>The self-test verifies synthetic fixtures without collecting real Mac evidence. It should print a message beginning <code>Self-test passed</code>.</p>
+<div class="codebox"><div class="codehead">Terminal · first scan</div><pre><code>umask 077
+mkdir -p ./mac-audit-reports
+python3 mac_security_audit_v4.py \
+  --output ./mac-audit-reports/security_report_4_2_0.html \
+  --json ./mac-audit-reports/security_baseline_4_2_0.json
+open ./mac-audit-reports/security_report_4_2_0.html</code></pre></div>
+<div class="flow"><div class="card"><h3>1. Collect</h3><p>Run the Python scanner in Terminal.</p></div><div class="arrow">→</div><div class="card"><h3>2. Review</h3><p>Open interactive HTML in a browser.</p></div><div class="arrow">→</div><div class="card"><h3>3. Compare</h3><p>Keep the full JSON if you want to compare this scan with a future one.</p></div></div>
+<div class="note"><strong>First-time checklist:</strong><ul class="checklist"><li><input type="checkbox" aria-label="Python ready">Python 3.9 or newer is installed.</li><li><input type="checkbox" aria-label="Self-test passed">Self-test passed.</li><li><input type="checkbox" aria-label="HTML generated">HTML report opens locally.</li><li><input type="checkbox" aria-label="JSON retained">Full JSON snapshot retained in a private folder.</li><li><input type="checkbox" aria-label="Coverage reviewed">Coverage &amp; limitations reviewed.</li></ul></div>
+</section>
+<section id="setup"><h2>Setup &amp; permissions</h2><p>The standard scanner uses Python's standard library and existing macOS command-line tools. No package installation is required unless you opt into YARA.</p>
+<div class="grid"><div class="card"><h3>Normal user</h3><p>Recommended for the initial run. The script reports visible files, current-user activity and many system settings. Some protected locations will be inaccessible.</p></div><div class="card"><h3>Full Disk Access</h3><p>May be needed for protected TCC databases and other metadata. It grants broad access to the selected application, not just to this scan.</p></div></div>
+<h3>When a check is inaccessible</h3><ol><li>Run the standard scan first without additional privilege.</li><li>Review the code and ensure you trust the version before granting any broader access.</li><li>If needed, review System Settings → Privacy &amp; Security → Full Disk Access and the application used to launch the script (such as Terminal).</li><li>Quit and reopen that application if required, then rerun the scan. Review and remove unnecessary privileges afterward.</li></ol>
+<div class="note warning"><strong>Do not disable SIP, Gatekeeper or XProtect to make a scan pass.</strong> Administrator elevation alone does not bypass every macOS privacy control. The scanner intentionally reports blocked or unavailable checks. Do not run unreviewed code with administrator privileges.</div>
+</section>
+<section id="scans"><h2>Scan recipes</h2>
+<h3>A. Preview the report without scanning</h3><p>Use this to learn the interface. The generated findings are fictional and are not evidence from your Mac.</p>
+<div class="codebox"><div class="codehead">Terminal</div><pre><code>python3 mac_security_audit_v4.py --demo --output demo.html
+open demo.html</code></pre></div>
+<h3>B. Deeper local scan</h3><p>This increases the executable and directory-entry limits, inspects nested application code and selected user-writable locations, and extends historical log review to three days. It may be substantially slower and still has defined scan bounds.</p>
+<div class="codebox"><div class="codehead">Terminal · deeper scan</div><pre><code>python3 mac_security_audit_v4.py \
+  --deep \
+  --max-files 5000 \
+  --max-entries 50000 \
+  --max-hash-mb 256 \
+  --history-hours 72 \
+  --timeout 60 \
+  --output ./mac-audit-reports/security_report_deep_4_2_0.html \
+  --json ./mac-audit-reports/security_deep_4_2_0.json</code></pre></div>
+<p>The scanner gathers candidates before spending the file inspection budget. Running or persistent code, browser native messaging hosts, permission-linked executables and app entry points are processed ahead of bulk nested code. Unusual locations and world-writable permissions move files forward within their priority group.</p>
+<p>This example sets <code>--max-files 5000</code>. Raise it to inspect more discovered candidates. <code>--max-entries</code> controls how many files are visited per directory walk. Check the deferred count and directory limitations in the HTML report to see which limit affected your run.</p>
+<h3>C. Recheck WhatsApp and Chrome</h3>
+<p>Each <code>--target</code> takes the path to an installed <code>.app</code> bundle. Keep either target to scan one app or repeat the option to scan several. The report checks each bundle signature and inspects the main executables before helpers and other nested code. Process, network, browser profile and system privacy checks belong to the whole-Mac scan.</p>
+<div class="codebox"><div class="codehead">Terminal · targeted scan</div><pre><code>mkdir -p ./mac-audit-reports
+python3 mac_security_audit_v4.py \
+  --target "/Applications/WhatsApp.app" \
+  --target "/Applications/Google Chrome.app" \
+  --output ./mac-audit-reports/targeted_apps.html
+open ./mac-audit-reports/targeted_apps.html</code></pre></div>
+<p>Use <strong>Findings</strong> and search for <strong>Full bundle signature verification</strong> to see the result and any diagnostic. The bundle signature check has its own command timeout. <code>--max-files</code> caps the individual executable inspections across the selected apps. Use <code>--target</code> on its own or with options such as <code>--max-files</code>, <code>--json</code> and <code>--output</code>.</p>
+<h3>D. Optional Gatekeeper assessment</h3><p>Additional Gatekeeper assessment of eligible app bundles. The OS may contact Apple trust services; this is not equivalent to a complete notarization audit.</p>
+<div class="codebox"><div class="codehead">Terminal</div><pre><code>python3 mac_security_audit_v4.py --gatekeeper \
+  --output ./mac-audit-reports/gatekeeper.html</code></pre></div>
+<h3>E. Target Git hooks in a specific project</h3><p>Provide the root of a project you own, not a broad list of directories. Repeat the option for additional repositories. V4 inspects Git hooks, not every dependency or source file.</p>
+<div class="codebox"><div class="codehead">Terminal · substitute your project path</div><pre><code>python3 mac_security_audit_v4.py \
+  --project "$HOME/Documents/MyProject" \
+  --output ./mac-audit-reports/project_scan.html</code></pre></div>
+</section>
+<section id="report"><h2>Read the interactive report</h2><div class="grid">
+<div class="card"><h3>Scan inventory</h3><p>The report opens here. Search recorded paths and observations, filter by item type, risk or classification, and expand <strong>Details</strong> for checks, limitations and evidence.</p></div>
+<div class="card"><h3>Findings</h3><p>Search individual findings and supporting evidence. Filter by category and severity, sort by score or name, and open related findings for the same entity.</p></div>
+<div class="card"><h3>Correlated entities</h3><p>Investigate related evidence grouped by executable, app bundle, bundle ID or other best-effort identity.</p></div>
+<div class="card"><h3>Baseline changes</h3><p>See new, changed and no-longer-observed stable artifacts when a previous snapshot was supplied.</p></div>
+<div class="card"><h3>Coverage &amp; limitations</h3><p>Check whether each collector completed, was partially blocked or was not configured.</p></div></div>
+<h3>Filter the scan inventory</h3>
+<ol>
+<li>Use <strong>Search paths and observations</strong> to look up a path or an item name.</li>
+<li>Use <strong>Item type</strong> to browse files, folders or observations such as permission grants and network sockets.</li>
+<li>Use <strong>Risk</strong> to select <strong>Low</strong>, <strong>Medium</strong> or <strong>High and Critical</strong>. Choose <strong>Informational</strong> for zero-score results or <strong>Unrated</strong> for paths without a risk rating.</li>
+<li>Combine filters with <strong>Classification</strong> or select <strong>Reset</strong> to show the full inventory again.</li>
+</ol>
+<p>The inventory covers paths and observations recorded by the enabled checks. Some checks retain summaries. Directory listings show where the scan looked, and each folder receives its own classification.</p>
+<h3>Read the classification tags</h3>
+<div class="table-wrap"><table><thead><tr><th scope="col">Tag</th><th scope="col">Meaning</th></tr></thead><tbody>
+<tr><td>Malware indicator</td><td>A hash, network, YARA or reputation signal calls for validation against its source and context.</td></tr>
+<tr><td>Spyware-related signal</td><td>A sensitive permission grant can enable access to data or activity. Legitimate software may use the same permission.</td></tr>
+<tr><td>Review recommended</td><td>Another risk signal was recorded. Open Details to see what triggered it.</td></tr>
+<tr><td>No indicators found</td><td>The recorded checks produced no risk signals for the item. The result applies to the checks performed.</td></tr>
+<tr><td>Not assessed for threats</td><td>The path may have been listed, screened for file type or examined for metadata without receiving an executable threat assessment.</td></tr>
+<tr><td>Assessment incomplete</td><td>A check was skipped, unavailable or limited. Open Details for the reason. Items with a risk signal can also have coverage limitations.</td></tr>
+</tbody></table></div>
+<h3>Understanding the scores</h3><p>Risk is a heuristic investigation priority. Confidence describes the strength of the finding separately from its score. A rated inventory item uses the highest score from its directly linked findings. Correlated entities can have higher scores because they combine distinct signals across related findings. The dashboard counts individual High and Critical findings.</p>
+<div class="table-wrap"><table><thead><tr><th>Priority</th><th>Score</th><th>How to interpret</th></tr></thead><tbody>
+<tr><td><span class="severity critical">Critical</span></td><td>85–100</td><td>Investigate promptly. Strong indicator or combination of signals; do not assume infection without validation.</td></tr>
+<tr><td><span class="severity high">High</span></td><td>60–84</td><td>Review supporting evidence and correlate with independent checks.</td></tr>
+<tr><td><span class="severity medium">Medium</span></td><td>30–59</td><td>May be legitimate; verify publisher, path and context.</td></tr>
+<tr><td><span class="severity low">Low</span></td><td>1–29</td><td>Weak or contextual anomaly; track unexpected items.</td></tr>
+<tr><td><span class="severity info">Informational</span></td><td>0</td><td>Inventory or observation, not a declaration of safety.</td></tr>
+</tbody></table></div>
+<h3>Worked example — fictional</h3><div class="table-wrap"><table><thead><tr><th>Related evidence</th><th>Signal</th><th>Points</th></tr></thead><tbody><tr><td>Persistence</td><td>Persisted interpreter</td><td>15</td></tr><tr><td>Spyware permissions</td><td>Sensitive permission granted</td><td>15</td></tr><tr><td>Network</td><td>Unusual executable with connection</td><td>25</td></tr><tr><td>Executable integrity</td><td>Signature verification failure</td><td>30</td></tr><tr><td>Correlation bonus</td><td>Persistence + spyware + network context</td><td>10</td></tr><tr><td><strong>Entity total</strong></td><td><span class="severity critical">Critical priority</span></td><td><strong>95</strong></td></tr></tbody></table></div>
+<p>Even though no individual finding here is High or Critical, the combination deserves attention. Repeated instances of the same signal are deduplicated within an entity. A 95 is not a 95% probability of infection.</p>
+<h3>Investigating a finding</h3><ol><li>Click <strong>Details</strong> to inspect the collected evidence and risk signals.</li><li>Choose <strong>Show all related findings</strong> to see the same entity across other categories.</li><li>Verify the application name, developer identity and path. Confirm it is software you recognize.</li><li>Review any granted sensitive permissions and whether they are required for the software's expected function.</li><li>Check coverage for related collectors before interpreting an absent warning.</li></ol>
+<p>In <strong>Findings</strong>, use <strong>Export filtered JSON</strong> to save selected findings for review and redaction. Use the scanner's <code>--json</code> option to save the full snapshot, including the inventory, for future comparisons.</p>
+</section>
+<section id="baseline"><h2>Baseline comparison</h2><p>Use the complete JSON produced by <code>--json</code>. A baseline is a prior observation, not an independently verified known-good device state. Preserve it as evidence rather than overwriting it.</p>
+<div class="codebox"><div class="codehead">Terminal · compare against prior run</div><pre><code>python3 mac_security_audit_v4.py \
+  --deep --max-files 5000 --max-entries 50000 --max-hash-mb 256 --history-hours 72 --timeout 60 \
+  --baseline ./mac-audit-reports/security_deep_4_2_0.json \
+  --json ./mac-audit-reports/security_followup.json \
+  --output ./mac-audit-reports/security_followup.html</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>New</td><td>Stable finding ID was not observed in the preceding snapshot.</td></tr><tr><td>Changed</td><td>Same finding ID, but collected evidence has a different fingerprint.</td></tr><tr><td>Not observed</td><td>The prior record was absent from this scan. It may be removed, inaccessible or outside the scan scope.</td></tr></tbody></table></div>
+<p>Use the same home directory, scan flags, file limits and collector permissions for both runs. For a targeted baseline, use the same set of app bundles on both runs. New or changed artifacts can be normal software updates, and a change is not inherently malicious.</p>
+</section>
+<section id="intelligence"><h2>Optional threat intelligence</h2>
+<h3>Local indicators of compromise (IOCs)</h3><p>Provide a JSON file with exact SHA-256 hashes, IP addresses and domain names from a trusted defender source. Empty arrays are valid. The following is a format example: the IP and domain are reserved documentation examples, not malware indicators.</p>
+<div class="codebox"><div class="codehead">iocs.json · illustrative format</div><pre><code>{
+  "source": "Training example only",
+  "updated": "2026-12-30",
+  "sha256": [],
+  "ips": ["192.0.2.20"],
+  "domains": ["example.invalid"]
+}</code></pre></div>
+<div class="codebox"><div class="codehead">Terminal</div><pre><code>python3 mac_security_audit_v4.py \
+  --ioc "$HOME/Downloads/iocs.json" \
+  --output ./mac-audit-reports/ioc_scan.html</code></pre></div>
+<p>In V4, active socket collection normally uses numeric IPs. Domain matching has limited coverage because DNS history and TLS hostname attribution are not collected. An indicator match must be investigated in the context of its source quality, date and confidence.</p>
+<h3>YARA pattern scanning</h3><p>Optional YARA scanning requires the <code>yara-python</code> module and a trusted local rule file. Install in a virtual environment if you have reviewed the dependency; do not install packages from untrusted sources.</p>
+<div class="codebox"><div class="codehead">Terminal · optional environment</div><pre><code>python3 -m venv "$HOME/.venvs/mac-audit"
+source "$HOME/.venvs/mac-audit/bin/activate"
+python -m pip install yara-python
+python mac_security_audit_v4.py \
+  --yara "$HOME/Downloads/trusted_rules.yar" \
+  --output ./mac-audit-reports/yara_scan.html
+deactivate</code></pre></div>
+<p>The scanner does not bundle malware rules. Rules are evaluated on selected executable candidates within size and scan limits. A match is a signal, not a conviction.</p>
+<h3>VirusTotal hash reputation (opt-in)</h3><p>Only already-suspicious candidate SHA-256 hashes are submitted. No executable is uploaded. A lookup still discloses a hash to an external provider; a zero detection count is not a guarantee of safety.</p>
+<div class="codebox"><div class="codehead">Terminal · enter your own API key privately</div><pre><code>echo "Enter VirusTotal API key:"
+read -s VT_API_KEY
+export VT_API_KEY
+python3 mac_security_audit_v4.py \
+  --virustotal --vt-limit 4 \
+  --output ./mac-audit-reports/reputation.html
+unset VT_API_KEY</code></pre></div>
+<p>The default cap is four online lookups. Do not put the API key in the report, source file, command history or shared screenshots. The scanner reports failed lookups or rate limits as coverage issues.</p>
+</section>
+<section id="options"><h2>Command-line reference</h2><p>Search any option or keyword.</p><input id="optionSearch" type="search" placeholder="Search options, e.g. baseline or timeout" aria-label="Search command line options">
+<div class="table-wrap"><table id="optionTable"><thead><tr><th>Option</th><th>Default</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>-h, --help</code></td><td>—</td><td>Print help and exit.</td></tr>
+<tr><td><code>-o, --output PATH</code></td><td>Timestamped HTML in current directory</td><td>Save HTML report to specified file.</td></tr>
+<tr><td><code>--json PATH</code></td><td>Not set</td><td>Save full structured JSON snapshot.</td></tr>
+<tr><td><code>--baseline PATH</code></td><td>Not set</td><td>Compare against a prior snapshot with the same user and app target scope.</td></tr>
+<tr><td><code>--home PATH</code></td><td>Current or invoking sudo user</td><td>Specify accessible user home scope.</td></tr>
+<tr><td><code>--deep</code></td><td>Off</td><td>Scan nested app code and additional writable locations.</td></tr>
+<tr><td><code>--target APP</code></td><td>Not set</td><td>Inspect only the named macOS app bundles. Repeat for additional apps. Use a separate invocation for <code>--deep</code> or <code>--project</code>.</td></tr>
+<tr><td><code>--gatekeeper</code></td><td>Off</td><td>Assess eligible app bundles; may involve Apple trust services.</td></tr>
+<tr><td><code>--max-files N</code></td><td>1200</td><td>Maximum unique candidate files inspected after prioritization. Deferred candidates remain in the inventory.</td></tr>
+<tr><td><code>--max-entries N</code></td><td>12000</td><td>Maximum files visited per bounded directory walk.</td></tr>
+<tr><td><code>--max-hash-mb N</code></td><td>128</td><td>Maximum file hash size, in MiB; also bounds YARA candidate size.</td></tr>
+<tr><td><code>--timeout N</code></td><td>30 seconds</td><td>Default command timeout; some collectors use longer minimums.</td></tr>
+<tr><td><code>--history-hours N</code></td><td>24 hours</td><td>Unified security-log keyword lookback.</td></tr>
+<tr><td><code>--ioc PATH</code></td><td>Off</td><td>Local IOC JSON file.</td></tr>
+<tr><td><code>--yara PATH</code></td><td>Off</td><td>Local YARA rule file; optional module required.</td></tr>
+<tr><td><code>--virustotal</code></td><td>Off</td><td>Opt-in online suspicious-hash reputation lookup.</td></tr>
+<tr><td><code>--vt-limit N</code></td><td>4</td><td>Maximum VirusTotal lookups.</td></tr>
+<tr><td><code>--project PATH</code></td><td>Not set</td><td>Inspect Git hooks in explicit project; repeatable.</td></tr>
+<tr><td><code>--demo</code></td><td>Off</td><td>Generate synthetic report without scan.</td></tr>
+<tr><td><code>--self-test</code></td><td>Off</td><td>Run synthetic assertions without scan.</td></tr>
+</tbody></table></div><p id="optionCount" class="lead" style="font-size:13px" aria-live="polite"></p>
+</section>
+<section id="verify"><h2>Verify that your scan worked correctly</h2>
+<ol>
+<li>Run <code>python3 mac_security_audit_v4.py --self-test</code>. Look for <code>Self-test passed</code>. The self-test uses synthetic data to check inventory coverage, classifications, inspection priority, app targeting, score correlation and report generation.</li>
+<li>After scanning, open the HTML path printed in Terminal. Check the report header for <strong>v4.2.0</strong> and the expected scan time and home folder.</li>
+<li>In <strong>Scan inventory</strong>, expand a known item and check its recorded checks and limitations. Review <strong>Coverage &amp; limitations</strong> for inaccessible collectors and scan caps.</li>
+<li>If you save a full JSON snapshot for comparison, generate it with <code>--json</code> in the same invocation as the HTML report.</li>
+</ol>
+<p>The original <code>verify_mac_security_audit.py</code> utility requires version 4.0.0 reports. Use the built-in self-test and the report checks above for 4.2.0.</p>
+</section>
+<section id="troubleshoot"><h2>Troubleshooting</h2>
+<details open><summary>Terminal prints a file-not-found error</summary><p>Run <code>pwd</code> and <code>ls</code> in the folder where you saved the scanner. Use the precise name, including any "(1)" suffix, and quote it when it contains parentheses or spaces.</p></details>
+<details><summary>Python is too old or not installed</summary><p>Verify <code>python3 --version</code>. The scanner targets Python 3.9+. Install a trustworthy supported Python release if needed, then rerun the self-test.</p></details>
+<details><summary>TCC database access is denied</summary><p>Review the privacy permissions of the Terminal application. The scanner intentionally does not bypass protections. If access remains blocked, treat the spyware-permission check as incomplete.</p></details>
+<details><summary>The file inspection limit is reached</summary><p>Review the deferred count in the report and increase <code>--max-files</code> if you need to inspect more candidates. Increase <code>--max-entries</code> separately if the report shows a directory entry limit. Use <code>--target</code> to spend the inspection budget on selected apps.</p></details>
+<details><summary>A command times out</summary><p>Try a modestly larger <code>--timeout</code>, repeat the scan and inspect its coverage. Some collectors use longer minimum timeout values.</p></details>
+<details><summary>Lots of unsigned or unusual findings</summary><p>Unsigned developer tools, local scripts, remote-access software and extensions can be legitimate. Investigate multiple independent signals, the publisher and location before acting.</p></details>
+<details><summary>YARA rules were not loaded</summary><p>Use the same Python environment for installation and execution. Verify the rule filepath and syntax, and check coverage for the reported limitation.</p></details>
+<details><summary>No domain indicator matches</summary><p>The numeric socket snapshot cannot fully attribute domains. This is a known limitation of V4, not evidence that those domains were never contacted.</p></details>
+<details><summary>HTML and JSON mismatch</summary><p>Verify that both outputs came from the same invocation, not separate scans. Rerun using distinct, timestamped output names. Do not edit the embedded report JSON or input snapshot.</p></details>
+<details><summary>The Scan inventory tab is missing</summary><p>Check the version in the report header. Run <code>mac_security_audit_v4.py</code> and open the new HTML path printed in Terminal.</p></details>
+<details><summary>HTML opens but controls appear not to work</summary><p>Use a regular local browser window rather than a restricted file preview. The report requires local JavaScript; it does not need internet access.</p></details>
+</section>
+<section id="response"><h2>Next steps &amp; privacy</h2><p>If you find a credible malware indicator, preserve the report and notes. Verify the evidence independently using trusted macOS security tools or a security professional. If you suspect active credential theft, use a separate trusted device to protect important accounts and seek appropriate incident-response help.</p>
+<p>The scanner never automatically removes files, terminates processes or revokes privacy grants. Do not delete an unfamiliar system component merely because it appears in the inventory.</p>
+<div class="note"><strong>Handle reports as confidential.</strong> They can include application paths, local account identifiers, network addresses, permissions, fingerprints and other revealing metadata. Review and redact selected findings before sharing them.</div>
+<h3>Known limitations of V4</h3><ul><li>One-time snapshot, not continuous monitoring. It does not reliably detect short-lived threats, historical credential-store access, all forms of surveillance or memory-only malware.</li><li>Protection and privilege boundaries can limit access. Protected system executables are not individually hashed in routine process/persistence checks.</li><li>Correlations are best-effort and can miss shared components or combine related app bundle code. Scores are illustrative heuristics rather than validated detection probabilities.</li><li>YARA and IOC coverage depends on the quality of your supplied rules or indicators. External reputation is optional.</li><li>A report with no high-risk findings does not establish that the Mac is clean.</li></ul>
+</section><footer>Mac Security Audit 4.2.0 · User guide. Sample findings in this guide are fictional.</footer>
+</main></div>
+<script>
+for(const box of document.querySelectorAll('.codebox')){const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.setAttribute('aria-label','Copy command or example');box.querySelector('.codehead').append(b);b.addEventListener('click',async()=>{const text=box.querySelector('code').textContent;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text)}else{const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.left='-10000px';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy')}b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}catch(e){const range=document.createRange();range.selectNodeContents(box.querySelector('code'));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);b.textContent='Selected';setTimeout(()=>b.textContent='Copy',1500)}})}
+const query=document.getElementById('optionSearch'),rows=[...document.querySelectorAll('#optionTable tbody tr')],count=document.getElementById('optionCount');function filter(){const q=query.value.trim().toLowerCase();let n=0;for(const row of rows){const show=row.textContent.toLowerCase().includes(q);row.hidden=!show;if(show)n++}count.textContent=n+' of '+rows.length+' options'}query.addEventListener('input',filter);filter();
+</script>
+</body></html>

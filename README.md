@@ -1,2 +1,63 @@
-# security_audit
-Simple python script to check for malware or spyware
+# Mac Security Audit
+
+A read-only Python scanner for macOS that collects local evidence relevant to malware and spyware investigations. It writes a standalone interactive HTML report and can save a JSON snapshot for comparison with a later scan.
+
+Requires **macOS and Python 3.9 or later**. The default scan uses the Python standard library and built-in macOS tools. It makes no deliberate online lookups and performs no automatic remediation.
+
+## Quick start
+
+```sh
+git clone https://github.com/crmoraes/security_audit.git
+cd security_audit
+python3 mac_security_audit_v4.py --self-test
+
+mkdir -p ./mac-audit-reports
+python3 mac_security_audit_v4.py \
+  --output ./mac-audit-reports/security_report.html \
+  --json ./mac-audit-reports/security_baseline.json
+open ./mac-audit-reports/security_report.html
+```
+
+Start with your normal user account. The JSON snapshot is optional. Keep any reports private because they can contain local paths, account information, and security settings.
+
+To preview the interface with fictional data, run `python3 mac_security_audit_v4.py --demo --output demo.html` and open `demo.html`.
+
+## Read the report
+
+- **Scan inventory** lists recorded files, folders, and observations. Search by path or filter by item type, classification, or risk. Expand **Details** to see checks, evidence, and limitations.
+- **Findings** shows individual observations and their scores. **Correlated entities** groups related evidence, such as a file signature check and a running process.
+- **Coverage & limitations** shows which checks were blocked, skipped, or limited by scan settings. A malware indicator warrants verification, and a spyware-related permission can be used by legitimate software. “No indicators found” applies to the checks performed.
+
+## Recheck specific apps
+
+Repeat `--target` to verify selected app bundles and inspect their executables. The main executables are inspected before nested code.
+
+```sh
+python3 mac_security_audit_v4.py \
+  --target "/Applications/WhatsApp.app" \
+  --target "/Applications/Google Chrome.app" \
+  --output ./mac-audit-reports/targeted_apps.html
+open ./mac-audit-reports/targeted_apps.html
+```
+
+Run a whole-Mac scan for process, network, privacy-permission, and browser-extension checks.
+
+## Run a deeper scan
+
+```sh
+python3 mac_security_audit_v4.py --deep \
+  --max-files 5000 --max-entries 50000 \
+  --max-hash-mb 256 --history-hours 72 --timeout 60 \
+  --output ./mac-audit-reports/security_report_deep.html \
+  --json ./mac-audit-reports/security_deep.json
+```
+
+The scanner prioritizes running and persistent code, browser native messaging hosts, permission-linked executables, and app entry points before bulk nested code. `--max-files` caps individual executable inspections. `--max-entries` caps files visited per directory walk. The report shows candidates deferred at the inspection cap.
+
+Use `--baseline PATH` with a full JSON snapshot from the same user and target scope to review changes. This is a point-in-time audit, and access restrictions can limit what it sees. A report cannot establish that a Mac is free of malware.
+
+## Guide and license
+
+Open [How_To_Guide.html](How_To_Guide.html) in a local browser for the full guide, including scan recipes, optional local indicators and YARA rules, opt-in hash reputation, and troubleshooting. Run `python3 mac_security_audit_v4.py --help` for the command reference.
+
+[Apache License 2.0](LICENSE)
