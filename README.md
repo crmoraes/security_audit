@@ -28,6 +28,17 @@ To preview the interface with fictional data, run `python3 mac_security_audit_v4
 - **Findings** shows individual observations and their scores. **Correlated entities** groups related evidence, such as a file signature check and a running process.
 - **Coverage & limitations** shows which checks were blocked, skipped, or limited by scan settings. A malware indicator warrants verification, and a spyware-related permission can be used by legitimate software. “No indicators found” applies to the checks performed.
 
+## Include registered login and background items
+
+The default and deep scans skip Apple's `sfltool dumpbtm`. The report lists **Background items (sfltool)** as **Not configured** under **Coverage & limitations**. The other persistence checks still run.
+
+Add `--background-items` to a whole-Mac scan to include the registry. macOS may ask for administrator approval. You can cancel the prompt and continue with the rest of the scan.
+
+```sh
+python3 mac_security_audit_v4.py --background-items \
+  --output ./mac-audit-reports/background_items.html
+```
+
 ## Recheck specific apps
 
 Repeat `--target` to verify selected app bundles and inspect their executables. The main executables are inspected before nested code.

@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "4.2.0"
+VERSION = "4.2.1"
 SCHEMA = 1
 P = pathlib.Path
 UTC = dt.timezone.utc
@@ -634,6 +634,22 @@ class Audit:
             if r:
                 labels=re.findall(r"(?m)^\s*\d+\s+[-\d]+\s+([\w.:-]+)\s*$",r[0])
                 self.add("Persistence","launchd service domain",domain,evidence={"parsed label count":len(labels),"sample labels":labels[:50],"note":"Best-effort launchctl text parsing; may not enumerate all active services."})
+        for p in [self.home/x for x in (".zshrc",".zprofile",".zlogin",".bashrc",".bash_profile",".profile")] + [P("/etc/zshrc"),P("/etc/profile")]:
+            if p.is_file():
+                self.queue_file(p,origin="shell startup")
+                self.add("Persistence","Shell startup file",str(p),identity=entity(p),evidence={"content":"Not included"})
+        for spool in (P("/usr/lib/cron/tabs"),P("/var/at/jobs"),P("/etc/periodic")):
+            for p in self.walk(spool,2):
+                self.record_path(p, limitation="Scheduled-task contents not inspected")
+                self.add("Persistence","Scheduled-task artifact",str(p),identity=entity(p),evidence={"content":"Not included"})
+        r=self.run(["/usr/bin/crontab","-l"],ok=(0,1))
+        if r and r[2]==0:
+            active=[l for l in r[0].splitlines() if l.strip() and not l.lstrip().startswith("#")]
+            self.add("Persistence","Current-user crontab",str(self.uid),evidence={"entry count":len(active),"contents":"Omitted for privacy"})
+        elif r and "no crontab" not in r[1].lower():
+            self.error("crontab could not be verified")
+
+    def background_items(self):
         r=self.run(["/usr/bin/sfltool","dumpbtm"],timeout=max(self.args.timeout,45))
         if r:
             blocks=re.split(r"(?m)^\s*#?\d+:\s*$",r[0])
@@ -658,20 +674,6 @@ class Audit:
                          stable=fields.get("Identifier",str(n)),evidence=fields)
             if not n:
                 self.error("No background-item records parsed; verify sfltool format or access.")
-        for p in [self.home/x for x in (".zshrc",".zprofile",".zlogin",".bashrc",".bash_profile",".profile")] + [P("/etc/zshrc"),P("/etc/profile")]:
-            if p.is_file():
-                self.queue_file(p,origin="shell startup")
-                self.add("Persistence","Shell startup file",str(p),identity=entity(p),evidence={"content":"Not included"})
-        for spool in (P("/usr/lib/cron/tabs"),P("/var/at/jobs"),P("/etc/periodic")):
-            for p in self.walk(spool,2):
-                self.record_path(p, limitation="Scheduled-task contents not inspected")
-                self.add("Persistence","Scheduled-task artifact",str(p),identity=entity(p),evidence={"content":"Not included"})
-        r=self.run(["/usr/bin/crontab","-l"],ok=(0,1))
-        if r and r[2]==0:
-            active=[l for l in r[0].splitlines() if l.strip() and not l.lstrip().startswith("#")]
-            self.add("Persistence","Current-user crontab",str(self.uid),evidence={"entry count":len(active),"contents":"Omitted for privacy"})
-        elif r and "no crontab" not in r[1].lower():
-            self.error("crontab could not be verified")
 
     def permissions(self):
         services={"kTCCServiceAccessibility","kTCCServiceListenEvent","kTCCServiceScreenCapture","kTCCServiceSystemPolicyAllFiles",
@@ -1108,15 +1110,26 @@ class Audit:
         self.check("Threat intelligence setup", self.load_intel)
         if self.targets:
             collectors = [("Targeted application inventory", self.targeted_applications)]
+            self.coverage.append({
+                "check":"Background items (sfltool)", "status":"Not configured",
+                "detail":"Skipped in targeted app scans. Use --background-items in a whole-Mac scan.",
+            })
             self.coverage.append({"check":"Whole-Mac collectors","status":"Not configured",
                                   "detail":"Targeted scan covers the selected app bundles. Process, network, persistence, browser profile and system privacy checks require a whole-Mac scan."})
         else:
-            collectors = [
-                ("Running processes",self.processes),("Persistence",self.persistence),
+            collectors = [("Running processes",self.processes),("Persistence",self.persistence)]
+            if self.args.background_items:
+                collectors.append(("Background items (sfltool)", self.background_items))
+            else:
+                self.coverage.append({
+                    "check": "Background items (sfltool)", "status": "Not configured",
+                    "detail": "Skipped by default. Use --background-items to read registered login and background items. macOS may ask for administrator approval.",
+                })
+            collectors.extend([
                 ("Application and executable inventory",self.applications),("Spyware permissions (TCC)",self.permissions),
                 ("Network",self.network),("Browser extensions",self.browsers),("System configuration and security posture",self.configuration),
                 ("User accounts and remote access",self.accounts),("Historical evidence",self.history),("Developer environments",self.developer),
-            ]
+            ])
         for name, fn in collectors:
             self.check(name, fn)
         self.check("Prioritized executable inspection", self.inspect_candidates)
@@ -1131,6 +1144,7 @@ class Audit:
         return {"schema":SCHEMA,"version":VERSION,"started":self.start,"finished":now(),
                 "scope":{"home":str(self.home),"uid":self.uid,"root":os.geteuid()==0,"macOS":self.macos,"deep":self.args.deep,
                          "targets":self.targets,"deferred_files":self.deferred_files,
+                         "background_items":self.args.background_items,
                          "max_files":self.args.max_files,"max_entries":self.args.max_entries,"hash_limit_mb":self.args.max_hash_mb,
                          "online_hash_lookup":self.args.virustotal,"YARA":bool(self.rule),"baseline":bool(self.args.baseline)},
                 "findings":sorted(self.findings.values(), key=lambda f:(-f["entity_score"],-f["score"],f["category"],f["subject"])),
@@ -1471,6 +1485,35 @@ def self_test(args):
         assert target_scan.deferred_files==1
         assert any(f["title"]=="Full bundle signature verification" for f in target_data["findings"])
 
+        # Test both collection modes without requesting OS authorization.
+        def fixture_run(argv, **kwargs):
+            calls.append(argv[0])
+            if argv[0] == "/usr/bin/sfltool":
+                if not allowed:
+                    audit.error("Fixture: sfltool authorization denied")
+                    return None
+                return "1:\nName: Fixture Background Item\nIdentifier: test.fixture\n", "", 0
+            return None
+
+        original_args=args.background_items
+        try:
+            for enabled, allowed, status in ((False, False, "Not configured"),
+                                             (True, True, "Completed"), (True, False, "Partial")):
+                calls=[]
+                args.background_items=enabled
+                audit=Audit(args)
+                audit.run=fixture_run
+                for collector in ("load_intel", "processes", "persistence", "applications", "permissions",
+                                  "network", "browsers", "configuration", "accounts", "history", "developer"):
+                    setattr(audit, collector, lambda: None)
+                result=audit.collect()
+                statuses={c["status"] for c in result["coverage"] if c["check"]=="Background items (sfltool)"}
+                assert statuses=={status}
+                assert ("/usr/bin/sfltool" in calls)==enabled
+                assert any(f["title"]=="Registered background item" for f in result["findings"])==(enabled and allowed)
+        finally:
+            args.background_items=original_args
+
         data=demo(args)
         rows=data["inventory"]
         assert any(row["severity"]=="Critical" and "Malware indicator" in row["tags"] for row in rows)
@@ -1485,7 +1528,7 @@ def self_test(args):
         private_write(output,rendered)
         assert stat.S_IMODE(output.stat().st_mode)==0o600
         assert output.read_text()==rendered
-        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, HTML injection safety, JSON and private file permissions.")
+        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, HTML injection safety, JSON and private file permissions.")
 
 def cli():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1496,6 +1539,8 @@ def cli():
     parser.add_argument("--deep",action="store_true",help="Inspect nested app code and executables in additional user-writable locations")
     parser.add_argument("--target", action="append", default=[], metavar="APP",
                         help="Scan only the specified .app bundle, including its code signature; repeatable")
+    parser.add_argument("--background-items", action="store_true",
+                        help="Include sfltool login and background items (macOS may ask for administrator approval)")
     parser.add_argument("--gatekeeper",action="store_true",help="Optional Gatekeeper assessment (may consult Apple trust services)")
     parser.add_argument("--max-files",type=int,default=1200,help="Maximum candidate file inspections (default: 1200)")
     parser.add_argument("--max-entries",type=int,default=12000,help="Maximum files visited per walked root (default: 12000)")
@@ -1513,8 +1558,8 @@ def cli():
     for name in ("max_files","max_entries","max_hash_mb","timeout","history_hours","vt_limit"):
         if getattr(args,name)<1:
             parser.error(name+" must be positive")
-    if args.target and (args.deep or args.project or args.demo or args.self_test):
-        parser.error("--target runs app-only collection and cannot be combined with --deep, --project, --demo or --self-test.")
+    if args.target and (args.deep or args.project or args.background_items or args.demo or args.self_test):
+        parser.error("--target runs app-only collection and cannot be combined with --deep, --project, --background-items, --demo or --self-test.")
     targets = set()
     for value in args.target:
         try:
