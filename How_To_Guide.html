@@ -47,7 +47,7 @@ open demo.html</code></pre></div>
 <h3>B. Deeper local scan</h3><p>This increases the executable and directory-entry limits, inspects nested application code and selected user-writable locations, and extends historical log review to three days. It may be substantially slower and still has defined scan bounds.</p>
 <div class="codebox"><div class="codehead">Terminal · deeper scan</div><pre><code>python3 mac_security_audit_v4.py \
   --deep \
-  --max-files 5000 \
+  --max-files 13000 \
   --max-entries 50000 \
   --max-hash-mb 256 \
   --history-hours 72 \
@@ -55,7 +55,7 @@ open demo.html</code></pre></div>
   --output ./mac-audit-reports/security_report_deep_4_2_0.html \
   --json ./mac-audit-reports/security_deep_4_2_0.json</code></pre></div>
 <p>The scanner gathers candidates before spending the file inspection budget. Running or persistent code, browser native messaging hosts, permission-linked executables and app entry points are processed ahead of bulk nested code. Unusual locations and world-writable permissions move files forward within their priority group.</p>
-<p>This example sets <code>--max-files 5000</code>. Raise it to inspect more discovered candidates. <code>--max-entries</code> controls how many files are visited per directory walk. Check the deferred count and directory limitations in the HTML report to see which limit affected your run.</p>
+<p>This example sets <code>--max-files 13000</code>. Raise it to inspect more discovered candidates. <code>--max-entries</code> controls how many files are visited per directory walk. Check the deferred count and directory limitations in the HTML report to see which limit affected your run.</p>
 <h3>C. Recheck WhatsApp and Chrome</h3>
 <p>Each <code>--target</code> takes the path to an installed <code>.app</code> bundle. Keep either target to scan one app or repeat the option to scan several. The report checks each bundle signature and inspects the main executables before helpers and other nested code. Process, network, browser profile and system privacy checks belong to the whole-Mac scan.</p>
 <div class="codebox"><div class="codehead">Terminal · targeted scan</div><pre><code>mkdir -p ./mac-audit-reports
@@ -111,7 +111,7 @@ open ./mac-audit-reports/targeted_apps.html</code></pre></div>
 </section>
 <section id="baseline"><h2>Baseline comparison</h2><p>Use the complete JSON produced by <code>--json</code>. A baseline is a prior observation, not an independently verified known-good device state. Preserve it as evidence rather than overwriting it.</p>
 <div class="codebox"><div class="codehead">Terminal · compare against prior run</div><pre><code>python3 mac_security_audit_v4.py \
-  --deep --max-files 5000 --max-entries 50000 --max-hash-mb 256 --history-hours 72 --timeout 60 \
+  --deep --max-files 13000 --max-entries 50000 --max-hash-mb 256 --history-hours 72 --timeout 60 \
   --baseline ./mac-audit-reports/security_deep_4_2_0.json \
   --json ./mac-audit-reports/security_followup.json \
   --output ./mac-audit-reports/security_followup.html</code></pre></div>

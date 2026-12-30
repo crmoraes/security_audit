@@ -46,13 +46,13 @@ Run a whole-Mac scan for process, network, privacy-permission, and browser-exten
 
 ```sh
 python3 mac_security_audit_v4.py --deep \
-  --max-files 5000 --max-entries 50000 \
+  --max-files 13000 --max-entries 50000 \
   --max-hash-mb 256 --history-hours 72 --timeout 60 \
   --output ./mac-audit-reports/security_report_deep.html \
   --json ./mac-audit-reports/security_deep.json
 ```
 
-The scanner prioritizes running and persistent code, browser native messaging hosts, permission-linked executables, and app entry points before bulk nested code. `--max-files` caps individual executable inspections. `--max-entries` caps files visited per directory walk. The report shows candidates deferred at the inspection cap.
+The scanner prioritizes running and persistent code, browser native messaging hosts, permission-linked executables, and app entry points before bulk nested code. `--max-files` caps individual executable inspections and defaults to 1,200 when omitted. `--max-entries` caps files visited per directory walk. The report shows candidates deferred at the inspection cap.
 
 Use `--baseline PATH` with a full JSON snapshot from the same user and target scope to review changes. This is a point-in-time audit, and access restrictions can limit what it sees. A report cannot establish that a Mac is free of malware.
 
