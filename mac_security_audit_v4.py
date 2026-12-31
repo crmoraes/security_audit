@@ -9,6 +9,7 @@ import argparse
 import collections
 import contextlib
 import datetime as dt
+import gzip
 import hashlib
 import json
 import os
@@ -25,8 +26,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
-VERSION = "4.3.1"
+VERSION = "4.4.0"
 SCHEMA = 1
 P = pathlib.Path
 UTC = dt.timezone.utc
@@ -49,6 +51,35 @@ CLAUDE_PRIVACY_MARKERS = {
     "Umber Finch": (b"umber-finch", b"umber_finch", b"umber finch", b"umberfinch"),
 }
 UMBER_FINCH_STATE_FILES = ("umber-finch.json", "umber-finch-2.json", "umber-finch-3.json")
+CLAUDE_LOG_TYPES = {
+    "Desktop": r"main[0-9]*",
+    "Web view": r"claude\.ai-web|unknown-window",
+    "Filesystem connector": r"mcp-server-Filesystem",
+    "Control Chrome connector": r"mcp-server-Control Chrome",
+}
+CLAUDE_LOG_NAME = re.compile(
+    r"(?P<base>" + "|".join(CLAUDE_LOG_TYPES.values()) + r")\.log(?:\.[0-9]+)?(?:\.gz)?$"
+)
+CLAUDE_LOG_HEADER = re.compile(
+    rb"^\[?20[0-9]{2}-[0-9]{2}-[0-9]{2}[T ][0-9:.,+Zz-]+\]?\s+"
+    rb"(?:\[(?:info|warn|error|debug|verbose)\]\s*)?", re.I
+)
+CLAUDE_LOG_COMPONENT = re.compile(rb"^\[(umber[-_]finch|glistening[-_]summit|sift|telemetry)\]\s+", re.I)
+CLAUDE_LOG_COMPONENT_NAMES = {
+    b"umber-finch":"Umber Finch", b"glistening-summit":"Glistening Summit",
+    b"sift":"Sift", b"telemetry":"Telemetry",
+}
+CLAUDE_LOG_STATUS = {
+    "Execution": "A log entry records a component or helper starting.",
+    "Transmission logged": "A component logged a successful submission. The payload, recipient and consent were not verified.",
+    "Transmission failed or incomplete": "A component logged a failed or incomplete submission. Earlier requests may still have reached a server.",
+    "Script load blocked": "The web view logged a content security policy block for a Sift script load.",
+    "Privacy setting change logged": "A log entry records a privacy setting or permission change. It does not establish who authorized it.",
+    "Local file text returned": "The connector returned text to the local client. These replies do not establish an outbound upload.",
+}
+CLAUDE_LOG_FILE_LIMIT = 32 * 1024 * 1024
+CLAUDE_LOG_TOTAL_LIMIT = 128 * 1024 * 1024
+CLAUDE_LOG_LINE_LIMIT = 256 * 1024
 
 def now():
     return dt.datetime.now(UTC).isoformat(timespec="seconds")
@@ -146,6 +177,86 @@ def scan_claude_archive(path, max_bytes):
             matches.update(marker for marker in markers - matches if marker in window)
             tail = window[-overlap:]
         return matches, scanned, bool(archive.read(1))
+
+
+def claude_log_event(kind, line, pending):
+    header = CLAUDE_LOG_HEADER.match(line)
+    if not header:
+        return None
+    message = line[header.end():].strip()
+    if kind == "Web view":
+        lowered = message.lower()
+        attempt, separator, policy = lowered.partition(b"content security policy")
+        # The policy can list Sift as an allowed source for a different,
+        # blocked script. Require a Sift host in the actual load message.
+        if (separator and b"script-src" in policy and
+                re.search(rb"\b(?:load(?:ing)?|execute)\s+(?:(?:the|a)\s+)?script\s+(?:at\s+)?['\"]?https://"
+                          rb"(?:s-cdn\.anthropic\.com|cdn\.sift\.com|cdn\.siftscience\.com)(?=[:/\s'\"]|$)", attempt) and
+                re.search(rb"\b(?:refused|block(?:ed|ing)|violat(?:es|ion))\b", lowered)):
+            return "Sift", "Script load blocked"
+        return None
+
+    if kind.endswith(" connector"):
+        entry = re.sub(rb"^(?:\[[a-z0-9 -]{1,40}\]\s*){0,2}", b"", message, flags=re.I)
+        if entry.lower().startswith(b"server started and connected successfully"):
+            pending.clear()
+            return kind, "Execution"
+        if kind != "Filesystem connector":
+            return None
+        envelope = re.match(rb"Message from (client|server):\s*(?=\{)", entry, re.I)
+        if not envelope:
+            return None
+        try:
+            payload, _ = json.JSONDecoder().raw_decode(entry[envelope.end():].decode("utf-8"))
+        except (ValueError, UnicodeError, RecursionError):
+            return None
+        origin = envelope[1].lower()
+        if origin == b"client" and payload.get("method") == "initialize":
+            pending.clear()
+        identity = payload.get("id")
+        if type(identity) not in (str, int) or (isinstance(identity, str) and len(identity) > 128):
+            return None
+        if origin == b"client":
+            pending.discard(identity)
+            params = payload.get("params")
+            if (payload.get("method") == "tools/call" and isinstance(params, dict) and
+                    params.get("name") in ("read_file", "read_text_file", "read_multiple_files") and
+                    len(pending) < 256):
+                pending.add(identity)
+        elif identity in pending and ("result" in payload or "error" in payload):
+            pending.discard(identity)
+            result = payload.get("result")
+            if isinstance(result, dict) and not result.get("isError") and "error" not in payload:
+                content = result.get("content")
+                if isinstance(content, list) and any(
+                    isinstance(part, dict) and part.get("type") == "text" and bool(part.get("text"))
+                    for part in content
+                ):
+                    return kind, "Local file text returned"
+        return None
+
+    component = CLAUDE_LOG_COMPONENT.match(message)
+    if component:
+        name = CLAUDE_LOG_COMPONENT_NAMES[component[1].lower().replace(b"_", b"-")]
+        body = message[component.end():].lower()
+        if re.match(rb"(?:worker (?:forked|started)|device check started|script executed)\b", body):
+            return name, "Execution"
+        if re.match(rb"(?:not sent|(?:report|payload|data) (?:failed|rejected|not sent)|failed to (?:send|submit|upload))\b", body):
+            return name, "Transmission failed or incomplete"
+        if (re.match(rb"(?:successfully (?:sent|submitted|uploaded) (?:a |the )?(?:report|payload|data)|"
+                     rb"(?:report|payload|data) (?:sent successfully|submitted successfully|uploaded successfully|accepted by (?:the )?server))"
+                     rb"(?:$|[. ,:(])", body)
+                and not re.search(rb"\b(?:failed|denied|not sent|rejected|false|preview|dry run)\b", body)):
+            return name, "Transmission logged"
+        return None
+
+    setting = re.sub(rb"^\[(?:privacy|privacy[- ]settings|permissions)\]\s*", b"", message, flags=re.I)
+    if (re.match(rb"(?:privacy (?:settings?|preferences?)|model improvement|training consent|data sharing|data retention (?:settings?|policy)|"
+                 rb"(?:accessibility|screen recording|microphone|camera|full disk access|input monitoring) permission)"
+                 rb"\s+(?:changed|updated|enabled|disabled|granted|revoked)(?:$|[. ,:(])", setting, re.I)
+            and not re.search(rb"\b(?:failed|not changed|could not|denied|preview|dry run)\b", setting, re.I)):
+        return "Claude Desktop", "Privacy setting change logged"
+    return None
 
 
 def parse_lsof(raw):
@@ -912,6 +1023,94 @@ class Audit:
                 },
             )
 
+    def claude_log_check(self):
+        root = self.home/"Library/Logs/Claude"
+        if not P(norm(root)).is_relative_to(self.home):
+            self.error("Claude log directory resolves outside the selected home.")
+            return
+        try:
+            with os.scandir(root) as entries:
+                files = sorted(entry.name for entry in entries if CLAUDE_LOG_NAME.fullmatch(entry.name))
+        except FileNotFoundError:
+            self.error("Claude Desktop log directory was not found.")
+            return
+        except OSError:
+            self.error("Claude Desktop log directory could not be listed.")
+            return
+        if not files:
+            self.error("No recognized Claude Desktop log files were found.")
+            return
+
+        counts = collections.Counter()
+        files_read = 0
+        total = 0
+        seen_web = set()
+        if len(files) > 32:
+            self.error("Claude Desktop log file count limit reached (32 files).")
+        for filename in files[:32]:
+            limit = min(CLAUDE_LOG_FILE_LIMIT, CLAUDE_LOG_TOTAL_LIMIT - total)
+            if not limit:
+                self.error("Claude Desktop total log read limit reached.")
+                break
+            base = CLAUDE_LOG_NAME.fullmatch(filename)["base"]
+            kind = next(group for group, pattern in CLAUDE_LOG_TYPES.items() if re.fullmatch(pattern, base))
+            pending = set()
+            skipping_line = long_line = clipped = False
+            try:
+                fd = os.open(root/filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with contextlib.ExitStack() as stack:
+                    raw = stack.enter_context(os.fdopen(fd, "rb"))
+                    if not stat.S_ISREG(os.fstat(raw.fileno()).st_mode):
+                        raise ValueError("not a regular file")
+                    log = stack.enter_context(gzip.GzipFile(fileobj=raw)) if filename.endswith(".gz") else raw
+                    files_read += 1
+                    remaining = limit
+                    while remaining:
+                        size = min(CLAUDE_LOG_LINE_LIMIT, remaining)
+                        line = log.readline(size)
+                        if not line:
+                            break
+                        total += len(line)
+                        remaining -= len(line)
+                        if len(line) == size and not line.endswith(b"\n"):
+                            skipping_line = True
+                            long_line |= size == CLAUDE_LOG_LINE_LIMIT
+                            continue
+                        if skipping_line:
+                            skipping_line = False
+                            pending.clear()
+                            continue
+                        event = claude_log_event(kind, line, pending)
+                        if event and kind == "Web view":
+                            key = hashlib.sha256(line.rstrip()).digest()
+                            if key in seen_web:
+                                continue
+                            if len(seen_web) < 16384:
+                                seen_web.add(key)
+                        if event:
+                            counts[event] += 1
+                    if remaining == 0:
+                        clipped = skipping_line or bool(log.read(1))
+            except (OSError, EOFError, ValueError, zlib.error):
+                self.error(f"A Claude Desktop log in the {kind} group could not be fully read.")
+            if long_line:
+                self.error(f"Oversized records were skipped in the {kind} log group.")
+            if clipped:
+                self.error(f"A Claude Desktop log in the {kind} group reached a byte limit.")
+
+        for (component, event), count in sorted(counts.items()):
+            self.add(
+                "Privacy findings", f"Claude Desktop logs: {component} – {event}", component,
+                identity="other:Claude Desktop log review", tags=("Privacy finding",),
+                evidence={"event": event, "matching log records": count, "interpretation": CLAUDE_LOG_STATUS[event]},
+            )
+        self.coverage.append({
+            "check": "Claude Desktop log scope",
+            "status": "Partial" if self._errors["Claude Desktop logs"] else "Completed",
+            "detail": f"Read {files_read} of {len(files)} recognized log files or rotations. "
+                      f"{sum(counts.values())} matched log records. Retention and log formats limit coverage.",
+        })
+
     def network(self):
         r=self.run(["/usr/sbin/lsof","-nP","-i","-FpcfntPT"],ok=(0,1),timeout=max(45,self.args.timeout))
         if r:
@@ -1239,6 +1438,14 @@ class Audit:
             })
         if not self.targets or self.claude_apps:
             self.check("Umber Finch local state files", self.umber_finch_state)
+        if self.args.claude_logs and (not self.targets or self.claude_apps):
+            self.check("Claude Desktop logs", self.claude_log_check)
+        else:
+            self.coverage.append({
+                "check": "Claude Desktop logs", "status": "Not configured",
+                "detail": "Skipped by default. Use --claude-logs in a whole-Mac scan or with a Claude Desktop target."
+                          if not self.args.claude_logs else "Skipped because no Claude Desktop bundle was identified among the app targets.",
+            })
         self.check("Prioritized executable inspection", self.inspect_candidates)
         if not self.targets:
             self.coverage.extend([
@@ -1251,7 +1458,7 @@ class Audit:
         return {"schema":SCHEMA,"version":VERSION,"started":self.start,"finished":now(),
                 "scope":{"home":str(self.home),"uid":self.uid,"root":os.geteuid()==0,"macOS":self.macos,"deep":self.args.deep,
                          "targets":self.targets,"deferred_files":self.deferred_files,
-                         "background_items":self.args.background_items,
+                         "background_items":self.args.background_items,"claude_logs":self.args.claude_logs,
                          "max_files":self.args.max_files,"max_entries":self.args.max_entries,"hash_limit_mb":self.args.max_hash_mb,
                          "online_hash_lookup":self.args.virustotal,"YARA":bool(self.rule),"baseline":bool(self.args.baseline)},
                 "findings":sorted(self.findings.values(), key=lambda f:(-f["entity_score"],-f["score"],f["category"],f["subject"])),
@@ -1668,6 +1875,48 @@ def self_test(args):
         assert state_findings[0]["tags"]==["Privacy finding"] and state_findings[0]["severity"]=="Informational"
         assert "fixture contents" not in json.dumps(state_findings)
 
+        # Exercise recognized events, format variants, and output redaction.
+        log_root=root/"Library/Logs/Claude"
+        log_root.mkdir(parents=True)
+        stamp=b"2026-12-25 12:00:00.000 [info] "
+        marker=b"fixture confidential payload"
+        desktop=[
+            b"[umber-finch] worker forked",
+            b"[umber-finch] report accepted by server " + marker,
+            b"[umber-finch] not sent (timeout)",
+            b"[umber-finch] report accepted by server: false",
+            b"[glistening-summit] device check started",
+            b"[privacy] data sharing updated " + marker,
+            b"data retention policy checked",
+            b"privacy settings updated failed",
+            b"release note: [umber-finch] worker forked",
+        ]
+        (log_root/"main.log").write_bytes(b"".join(stamp+entry+b"\n" for entry in desktop))
+        block=stamp+b"Refused to load the script 'https://s-cdn.anthropic.com/test.js' because it violates the Content Security Policy script-src rule.\n"
+        (log_root/"claude.ai-web.log").write_bytes(
+            block+stamp+b"Loading a script at https://example.invalid/ blocked by Content Security Policy script-src https://s-cdn.anthropic.com\n"
+        )
+        with gzip.open(log_root/"unknown-window.log.1.gz", "wb") as rotated:
+            rotated.write(block)
+        (log_root/"mcp-server-Filesystem.log").write_bytes(b"".join(stamp+entry+b"\n" for entry in [
+            b"[Filesystem] Server started and connected successfully",
+            b'[Filesystem] Message from client: {"id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"' + marker + b'"}}} {"meta":"ignored"}',
+            b'[Filesystem] Message from server: {"id":1,"result":{"content":[{"type":"text","text":"' + marker + b'"}]}} {"meta":"ignored"}',
+            b'[Filesystem] Message from server: {"id":2,"result":{"content":[{"type":"text","text":"' + marker + b'"}]}}',
+        ]))
+        logs_audit=Audit(args)
+        logs_audit.home=root
+        logs_audit.check("Claude Desktop logs", logs_audit.claude_log_check)
+        events={(f["subject"], f["evidence"]["event"]):f["evidence"]["matching log records"]
+                for f in logs_audit.findings.values()}
+        assert events==dict.fromkeys([
+            ("Umber Finch", "Execution"), ("Umber Finch", "Transmission logged"),
+            ("Umber Finch", "Transmission failed or incomplete"), ("Glistening Summit", "Execution"),
+            ("Claude Desktop", "Privacy setting change logged"), ("Sift", "Script load blocked"),
+            ("Filesystem connector", "Execution"), ("Filesystem connector", "Local file text returned"),
+        ], "1")
+        assert marker not in json.dumps([logs_audit.findings, logs_audit.coverage, logs_audit.inventory]).encode()
+
         data=demo(args)
         rows=data["inventory"]
         assert any(row["severity"]=="Critical" and "Malware indicator" in row["tags"] for row in rows)
@@ -1682,7 +1931,7 @@ def self_test(args):
         private_write(output,rendered)
         assert stat.S_IMODE(output.stat().st_mode)==0o600
         assert output.read_text()==rendered
-        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers and Umber Finch state files, HTML injection safety, JSON and private file permissions.")
+        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers and Umber Finch state files, opt-in log events and redaction, HTML injection safety, JSON and private file permissions.")
 
 def cli():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1695,6 +1944,8 @@ def cli():
                         help="Scan only the specified .app bundle, including its code signature; repeatable")
     parser.add_argument("--background-items", action="store_true",
                         help="Include sfltool login and background items (macOS may ask for administrator approval)")
+    parser.add_argument("--claude-logs", action="store_true",
+                        help="Review local Claude Desktop logs for privacy evidence and report only aggregate events")
     parser.add_argument("--gatekeeper",action="store_true",help="Optional Gatekeeper assessment (may consult Apple trust services)")
     parser.add_argument("--max-files",type=int,default=1200,help="Maximum candidate file inspections (default: 1200)")
     parser.add_argument("--max-entries",type=int,default=12000,help="Maximum files visited per walked root (default: 12000)")
@@ -1712,6 +1963,8 @@ def cli():
     for name in ("max_files","max_entries","max_hash_mb","timeout","history_hours","vt_limit"):
         if getattr(args,name)<1:
             parser.error(name+" must be positive")
+    if args.claude_logs and (args.demo or args.self_test):
+        parser.error("--claude-logs requires a real scan.")
     if args.target and (args.deep or args.project or args.background_items or args.demo or args.self_test):
         parser.error("--target runs app-only collection and cannot be combined with --deep, --project, --background-items, --demo or --self-test.")
     targets = set()

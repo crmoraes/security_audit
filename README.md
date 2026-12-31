@@ -67,6 +67,18 @@ The scanner checks up to 256 MiB per archive in `app.asar` and `ion-dist.asar` f
 
 Whole-Mac scans and targeted Claude Desktop scans also check for the three known Umber Finch state filenames in the selected user’s `Library/Application Support/Claude` folder. They report the filename and file type without opening those files. A bundle reference or state filename alone cannot establish that code ran or sent data. [Anthropic’s explanation of the test](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude)
 
+## Review Claude Desktop logs
+
+Use `--claude-logs` to add a local log review. Without the flag, the check is skipped and noted under **Coverage & limitations**.
+
+```sh
+python3 mac_security_audit_v4.py --target "/Applications/Claude.app" --claude-logs \
+  --output ./mac-audit-reports/claude_log_review.html
+open ./mac-audit-reports/claude_log_review.html
+```
+
+The scanner reviews recognized Desktop, web-view, Filesystem connector, and Control Chrome logs. **Privacy findings** reports fixed labels and counts for recognized execution, submission, script-block, privacy-setting, and local file access events. It does not include log excerpts, private paths from log records, IDs, or payloads. A logged submission does not verify its contents or consent, and a Filesystem reply does not establish an upload. Coverage depends on retained logs and recognized formats.
+
 ## Run a deeper scan
 
 ```sh
