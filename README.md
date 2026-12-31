@@ -63,7 +63,9 @@ python3 mac_security_audit_v4.py --target "/Applications/Claude.app" \
 open ./mac-audit-reports/claude_privacy.html
 ```
 
-The scanner checks up to 256 MiB per archive in `app.asar` and `ion-dist.asar` for known Sift and Glistening Summit references. Matches appear as informational **Privacy findings** with the matching markers and Claude version. Check **Coverage & limitations** for missing, unreadable, or size-limited archives. These checks read the bundle locally. A static match cannot establish that code ran or sent data.
+The scanner checks up to 256 MiB per archive in `app.asar` and `ion-dist.asar` for known Sift, Glistening Summit, and Umber Finch references. Matches appear as informational **Privacy findings** with the matching markers and Claude version. Check **Coverage & limitations** for missing, unreadable, or size-limited archives.
+
+Whole-Mac scans and targeted Claude Desktop scans also check for the three known Umber Finch state filenames in the selected user’s `Library/Application Support/Claude` folder. They report the filename and file type without opening those files. A bundle reference or state filename alone cannot establish that code ran or sent data. [Anthropic’s explanation of the test](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude)
 
 ## Run a deeper scan
 

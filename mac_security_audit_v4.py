@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "4.3.0"
+VERSION = "4.3.1"
 SCHEMA = 1
 P = pathlib.Path
 UTC = dt.timezone.utc
@@ -46,7 +46,9 @@ CLAUDE_ARCHIVE_LIMIT = 256 * 1024 * 1024
 CLAUDE_PRIVACY_MARKERS = {
     "Sift": (b"s-cdn.anthropic.com", b"cdn.sift.com", b"cdn.siftscience.com", b"window._sift"),
     "Glistening Summit": (b"glistening_summit", b"glistening summit", b"glisteningsummit"),
+    "Umber Finch": (b"umber-finch", b"umber_finch", b"umber finch", b"umberfinch"),
 }
+UMBER_FINCH_STATE_FILES = ("umber-finch.json", "umber-finch-2.json", "umber-finch-3.json")
 
 def now():
     return dt.datetime.now(UTC).isoformat(timespec="seconds")
@@ -880,6 +882,36 @@ class Audit:
                 self.record_path(bundle, limitation="Expected Claude archives missing: " + ", ".join(missing))
                 self.error(f"Expected Claude archives missing from {bundle}: {', '.join(missing)}")
 
+    def umber_finch_state(self):
+        root = self.home/"Library/Application Support/Claude"
+        if not P(norm(root)).is_relative_to(self.home):
+            self.record_path(root, "Folder", limitation="Claude data directory resolves outside the selected home")
+            self.error(f"Claude data directory resolves outside the selected home: {root}")
+            return
+        for name in UMBER_FINCH_STATE_FILES:
+            path = root/name
+            try:
+                mode = path.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                self.record_path(path, limitation="Umber Finch state file metadata unavailable")
+                self.error(f"Could not check Umber Finch state file {path}: {exc}")
+                continue
+            if not stat.S_ISREG(mode):
+                self.record_path(path, "Other", limitation="Expected a regular Umber Finch state file")
+                self.error(f"Skipped non-regular Umber Finch state path: {path}")
+                continue
+            self.record_path(path, check="Known Umber Finch state filename matched")
+            self.add(
+                "Privacy findings", "Claude Desktop: Umber Finch local state file", str(path),
+                identity="path:"+str(root), stable=name, tags=("Privacy finding",),
+                evidence={
+                    "filename": name, "scope": "Filename and file type only. File contents were not read.",
+                    "interpretation": "A local trace of the feature. The filename alone cannot establish what ran or what data was sent.",
+                },
+            )
+
     def network(self):
         r=self.run(["/usr/sbin/lsof","-nP","-i","-FpcfntPT"],ok=(0,1),timeout=max(45,self.args.timeout))
         if r:
@@ -1205,6 +1237,8 @@ class Audit:
                 "check": "Claude Desktop privacy markers", "status": "Not configured",
                 "detail": "No Claude Desktop bundle was identified in the app inventory for this scan.",
             })
+        if not self.targets or self.claude_apps:
+            self.check("Umber Finch local state files", self.umber_finch_state)
         self.check("Prioritized executable inspection", self.inspect_candidates)
         if not self.targets:
             self.coverage.extend([
@@ -1587,7 +1621,8 @@ def self_test(args):
                 audit=Audit(args)
                 audit.run=fixture_run
                 for collector in ("load_intel", "processes", "persistence", "applications", "permissions",
-                                  "network", "browsers", "configuration", "accounts", "history", "developer"):
+                                  "network", "browsers", "configuration", "accounts", "history", "developer",
+                                  "umber_finch_state"):
                     setattr(audit, collector, lambda: None)
                 result=audit.collect()
                 statuses={c["status"] for c in result["coverage"] if c["check"]=="Background items (sfltool)"}
@@ -1606,7 +1641,7 @@ def self_test(args):
         resources=contents/"Resources"
         resources.mkdir()
         archive=resources/"app.asar"
-        archive.write_bytes(b"x"*(1024*1024-5)+b"S-CDN.ANTHROPIC.COM cai_glistening_summit")
+        archive.write_bytes(b"x"*(1024*1024-5)+b"S-CDN.ANTHROPIC.COM cai_glistening_summit UMBER-FINCH")
         matches, scanned, truncated=scan_claude_archive(archive, 1024*1024)
         assert not matches and scanned==1024*1024 and truncated
         privacy=Audit(args)
@@ -1615,10 +1650,23 @@ def self_test(args):
         assert privacy.scanned_files==0
         assert {f["title"] for f in privacy.findings.values() if f["category"]=="Privacy findings"}=={
             "Claude Desktop: Sift references", "Claude Desktop: Glistening Summit references",
+            "Claude Desktop: Umber Finch references",
         }
         archive_row=next(row for row in privacy.inventory_rows() if row["subject"]==str(archive))
         assert archive_row["tags"]==["Privacy finding"] and archive_row["severity"]=="Informational"
         assert any("ion-dist.asar" in row["detail"] and row["status"]=="Partial" for row in privacy.coverage)
+
+        privacy.home=root
+        state_dir=root/"Library/Application Support/Claude"
+        state_dir.mkdir(parents=True)
+        state=state_dir/"umber-finch.json"
+        state.write_text("fixture contents")
+        (state_dir/"umber-finch-2.json").symlink_to(state)
+        privacy.check("Umber Finch local state files", privacy.umber_finch_state)
+        state_findings=[f for f in privacy.findings.values() if f["title"]=="Claude Desktop: Umber Finch local state file"]
+        assert len(state_findings)==1 and state_findings[0]["subject"]==str(state)
+        assert state_findings[0]["tags"]==["Privacy finding"] and state_findings[0]["severity"]=="Informational"
+        assert "fixture contents" not in json.dumps(state_findings)
 
         data=demo(args)
         rows=data["inventory"]
@@ -1634,7 +1682,7 @@ def self_test(args):
         private_write(output,rendered)
         assert stat.S_IMODE(output.stat().st_mode)==0o600
         assert output.read_text()==rendered
-        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers, HTML injection safety, JSON and private file permissions.")
+        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers and Umber Finch state files, HTML injection safety, JSON and private file permissions.")
 
 def cli():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
