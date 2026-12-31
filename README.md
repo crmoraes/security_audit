@@ -53,6 +53,18 @@ open ./mac-audit-reports/targeted_apps.html
 
 Run a whole-Mac scan for process, network, privacy-permission, and browser-extension checks.
 
+## Check Claude Desktop privacy references
+
+A normal or deep scan checks detected Claude Desktop bundles. To scan Claude Desktop on its own:
+
+```sh
+python3 mac_security_audit_v4.py --target "/Applications/Claude.app" \
+  --output ./mac-audit-reports/claude_privacy.html
+open ./mac-audit-reports/claude_privacy.html
+```
+
+The scanner checks up to 256 MiB per archive in `app.asar` and `ion-dist.asar` for known Sift and Glistening Summit references. Matches appear as informational **Privacy findings** with the matching markers and Claude version. Check **Coverage & limitations** for missing, unreadable, or size-limited archives. These checks read the bundle locally. A static match cannot establish that code ran or sent data.
+
 ## Run a deeper scan
 
 ```sh

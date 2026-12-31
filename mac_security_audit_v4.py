@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "4.2.1"
+VERSION = "4.3.0"
 SCHEMA = 1
 P = pathlib.Path
 UTC = dt.timezone.utc
@@ -34,13 +34,19 @@ CATEGORIES = (
     "Persistence", "Spyware permissions", "Processes", "Network",
     "Executable integrity", "Browser extensions", "Remote access",
     "System configuration", "User accounts", "Historical evidence",
-    "Developer environments", "Threat intelligence", "Security posture",
+    "Developer environments", "Threat intelligence", "Security posture", "Privacy findings",
 )
 SEVERITIES = ["Informational", "Low", "Medium", "High", "Critical"]
 BULK_CODE_ORIGINS = {"nested application code", "deep executable discovery", "target bundle code"}
 MACH_MAGICS = {bytes.fromhex(x) for x in ("feedface","cefaedfe","feedfacf","cffaedfe","cafebabe","bebafeca","cafebabf","bfbafeca")}
 SECRET = re.compile(r"(?i)(authorization:\s*bearer\s+\S+|(?:password|passwd|token|api[_-]?key|secret)\s*[=:]\s*[^\s,;]+)")
 APP_RE = re.compile(r"^(.+?\.app)(?:/|$)", re.I)
+CLAUDE_BUNDLE_ID = "com.anthropic.claudefordesktop"
+CLAUDE_ARCHIVE_LIMIT = 256 * 1024 * 1024
+CLAUDE_PRIVACY_MARKERS = {
+    "Sift": (b"s-cdn.anthropic.com", b"cdn.sift.com", b"cdn.siftscience.com", b"window._sift"),
+    "Glistening Summit": (b"glistening_summit", b"glistening summit", b"glisteningsummit"),
+}
 
 def now():
     return dt.datetime.now(UTC).isoformat(timespec="seconds")
@@ -119,6 +125,27 @@ def hash_file(path, max_bytes):
             h.update(block)
     return h.hexdigest()
 
+def scan_claude_archive(path, max_bytes):
+    markers = {marker for values in CLAUDE_PRIVACY_MARKERS.values() for marker in values}
+    overlap = max(map(len, markers)) - 1
+    tail = b""
+    matches = set()
+    scanned = 0
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as archive:
+        if not stat.S_ISREG(os.fstat(archive.fileno()).st_mode):
+            raise ValueError("not a regular archive")
+        while scanned < max_bytes:
+            chunk = archive.read(min(1024 * 1024, max_bytes - scanned))
+            if not chunk:
+                return matches, scanned, False
+            scanned += len(chunk)
+            window = tail + chunk.lower()
+            matches.update(marker for marker in markers - matches if marker in window)
+            tail = window[-overlap:]
+        return matches, scanned, bool(archive.read(1))
+
+
 def parse_lsof(raw):
     rows, proc, f = [], {}, {}
     def flush():
@@ -172,6 +199,7 @@ class Audit:
         self.deferred_files = 0
         self.pid_paths = {}
         self.seen_paths = {}
+        self.claude_apps = {}
         self.scanned_files = 0
         self.start = now()
         self.ioc = {"sha256": set(), "ips": set(), "domains": set()}
@@ -192,7 +220,7 @@ class Audit:
         except KeyError:
             return P.home()
 
-    def add(self, category, title, subject, *, identity=None, signals=None, evidence=None, confidence="Limited", action="", stable=None, path=None):
+    def add(self, category, title, subject, *, identity=None, signals=None, evidence=None, confidence="Limited", action="", stable=None, path=None, tags=()):
         location = path if path is not None else subject if str(subject).startswith("/") else None
         item = None
         if location is not None:
@@ -206,7 +234,7 @@ class Audit:
         self.findings[key] = {
             "id": key, "category": category, "title": title, "subject": subject,
             "entity": identity, "signals": sigs, "evidence": evidence, "score": score,
-            "severity": priority(score), "tags": threat_tags(sigs), "confidence": confidence, "action": action,
+            "severity": priority(score), "tags": [*threat_tags(sigs), *tags], "confidence": confidence, "action": action,
         }
         if item is not None:
             item["findings"].add(key)
@@ -723,6 +751,8 @@ class Audit:
             self.record_path(bundle, check="Bundle metadata checked")
             if bid:
                 self.seen_paths[bid] = str(bundle)
+            if bid == CLAUDE_BUNDLE_ID:
+                self.claude_apps[P(norm(bundle))] = info.get("CFBundleShortVersionString", "")
             if isinstance(exe, str) and exe not in ("", ".", "..") and P(exe).name == exe:
                 self.queue_file(bundle/"Contents/MacOS"/exe,
                                 origin="target app executable" if targeted else "installed app",
@@ -813,6 +843,42 @@ class Audit:
                     # Restrict initial reads to executable-looking paths; never open browser/password databases.
                     if (p.suffix.lower() in {".sh",".command",".py",".scpt",".applescript",".js",".dylib",".so"} or os.access(p,os.X_OK)) and self.safe_exec(p):
                         self.queue_file(p,origin="deep executable discovery")
+
+    def claude_privacy(self):
+        for bundle, version in sorted(self.claude_apps.items()):
+            missing = []
+            for name in ("app.asar", "ion-dist.asar"):
+                path = bundle/"Contents/Resources"/name
+                try:
+                    if not P(norm(path)).is_relative_to(bundle):
+                        raise ValueError("archive resolves outside the bundle")
+                    matches, scanned, truncated = scan_claude_archive(path, CLAUDE_ARCHIVE_LIMIT)
+                except FileNotFoundError:
+                    missing.append(name)
+                    continue
+                except (OSError, ValueError) as exc:
+                    self.record_path(path, limitation="Claude archive unreadable or unsafe to open")
+                    self.error(f"Could not read Claude archive {path}: {exc}")
+                    continue
+                self.record_path(path, check="Scanned for Claude privacy markers",
+                                 limitation="Claude archive byte limit reached" if truncated else None)
+                if truncated:
+                    self.error(f"Claude archive byte limit reached: {path}")
+                for label, markers in CLAUDE_PRIVACY_MARKERS.items():
+                    found = [marker.decode("ascii") for marker in markers if marker in matches]
+                    if found:
+                        self.add(
+                            "Privacy findings", f"Claude Desktop: {label} references", str(path),
+                            identity=entity(bundle), stable=str(path), tags=("Privacy finding",),
+                            evidence={
+                                "Claude version": version, "markers": found, "bytes inspected": scanned,
+                                "archive coverage": "Partial" if truncated else "Complete",
+                                "interpretation": "Static reference in bundled code. Whether it ran or sent data was not assessed.",
+                            },
+                        )
+            if missing:
+                self.record_path(bundle, limitation="Expected Claude archives missing: " + ", ".join(missing))
+                self.error(f"Expected Claude archives missing from {bundle}: {', '.join(missing)}")
 
     def network(self):
         r=self.run(["/usr/sbin/lsof","-nP","-i","-FpcfntPT"],ok=(0,1),timeout=max(45,self.args.timeout))
@@ -1060,7 +1126,7 @@ class Audit:
             rows.append({
                 "subject": item["subject"], "kind": item["kind"], "checks": checks,
                 "collectors": sorted(item["collectors"]), "limitations": limitations,
-                "tags": tags, "severity": priority(score) if assessed or score else "Unrated",
+                "tags": tags, "severity": priority(score) if assessed or score or "Privacy finding" in tags else "Unrated",
                 "score": score, "findings": [f["id"] for f in findings],
             })
         for f in self.findings.values():
@@ -1132,6 +1198,13 @@ class Audit:
             ])
         for name, fn in collectors:
             self.check(name, fn)
+        if self.claude_apps:
+            self.check("Claude Desktop privacy markers", self.claude_privacy)
+        else:
+            self.coverage.append({
+                "check": "Claude Desktop privacy markers", "status": "Not configured",
+                "detail": "No Claude Desktop bundle was identified in the app inventory for this scan.",
+            })
         self.check("Prioritized executable inspection", self.inspect_candidates)
         if not self.targets:
             self.coverage.extend([
@@ -1219,6 +1292,12 @@ if(D.scope.targets?.length){
  $("notices").append(el("div","App bundles scanned: "+D.scope.targets.join(" · "),"alert"));
 }
 if(D.scope.deferred_files)$("notices").append(el("div",D.scope.deferred_files+" executable candidates deferred at the file cap. See their details in Scan inventory.","alert"));
+const privacyCount=F.filter(f=>f.category==="Privacy findings").length;
+if(privacyCount){
+ const notice=el("div",undefined,"alert");
+ notice.append(addButton("View privacy findings ("+privacyCount+")",()=>pickCategory("Privacy findings")));
+ $("notices").append(notice);
+}
 if(D.demo){$("mode").textContent="Synthetic demo";$("notices").append(el("div","DEMONSTRATION ONLY — these findings are fictional, not results from your Mac.","alert demo"))}
 const partial=C.filter(x=>x.status==="Partial").length, notConf=C.filter(x=>x.status==="Not configured").length;
 if(partial||notConf)$("notices").append(el("div",partial+" partial coverage entries and "+notConf+" unconfigured checks. Review Coverage & limitations; missing evidence is not a clean result.","alert"));
@@ -1357,6 +1436,10 @@ def demo(args):
     a.add("User accounts","Administrative group membership","admin",evidence={"members":"example"})
     a.add("Processes","Running process","ExampleUtility",identity=e,stable="650",evidence={"pid":650,"ppid":1})
     a.add("Developer environments","IDE extension","Example Linter",evidence={"publisher":"Example"})
+    archive="/Users/example/Applications/Claude.app/Contents/Resources/app.asar"
+    a.record_path(archive, check="Scanned for Claude privacy markers")
+    a.add("Privacy findings", "Claude Desktop: Sift references", archive, tags=("Privacy finding",),
+          evidence={"markers":["s-cdn.anthropic.com"],"note":"Synthetic example of a static reference"})
     a.coverage=[{"check":"Persistence","status":"Completed","detail":"Synthetic fixture"},
                 {"check":"Spyware permissions (TCC)","status":"Partial","detail":"Synthetic example: system TCC inaccessible"},
                 {"check":"YARA","status":"Not configured","detail":"Synthetic example: no custom rules loaded"}]
@@ -1514,6 +1597,29 @@ def self_test(args):
         finally:
             args.background_items=original_args
 
+        # Match markers across read boundaries and report them independently
+        # of the executable budget.
+        (contents/"Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": CLAUDE_BUNDLE_ID, "CFBundleExecutable": "Fixture",
+            "CFBundleShortVersionString": "test",
+        }))
+        resources=contents/"Resources"
+        resources.mkdir()
+        archive=resources/"app.asar"
+        archive.write_bytes(b"x"*(1024*1024-5)+b"S-CDN.ANTHROPIC.COM cai_glistening_summit")
+        matches, scanned, truncated=scan_claude_archive(archive, 1024*1024)
+        assert not matches and scanned==1024*1024 and truncated
+        privacy=Audit(args)
+        privacy.application_metadata(app, targeted=True)
+        privacy.check("Claude Desktop privacy markers", privacy.claude_privacy)
+        assert privacy.scanned_files==0
+        assert {f["title"] for f in privacy.findings.values() if f["category"]=="Privacy findings"}=={
+            "Claude Desktop: Sift references", "Claude Desktop: Glistening Summit references",
+        }
+        archive_row=next(row for row in privacy.inventory_rows() if row["subject"]==str(archive))
+        assert archive_row["tags"]==["Privacy finding"] and archive_row["severity"]=="Informational"
+        assert any("ion-dist.asar" in row["detail"] and row["status"]=="Partial" for row in privacy.coverage)
+
         data=demo(args)
         rows=data["inventory"]
         assert any(row["severity"]=="Critical" and "Malware indicator" in row["tags"] for row in rows)
@@ -1528,7 +1634,7 @@ def self_test(args):
         private_write(output,rendered)
         assert stat.S_IMODE(output.stat().st_mode)==0o600
         assert output.read_text()==rendered
-        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, HTML injection safety, JSON and private file permissions.")
+        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers, HTML injection safety, JSON and private file permissions.")
 
 def cli():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
