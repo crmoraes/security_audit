@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = "4.4.0"
+VERSION = "4.5.0"
 SCHEMA = 1
 P = pathlib.Path
 UTC = dt.timezone.utc
@@ -62,24 +62,64 @@ CLAUDE_LOG_NAME = re.compile(
 )
 CLAUDE_LOG_HEADER = re.compile(
     rb"^\[?20[0-9]{2}-[0-9]{2}-[0-9]{2}[T ][0-9:.,+Zz-]+\]?\s+"
-    rb"(?:\[(?:info|warn|error|debug|verbose)\]\s*)?", re.I
+    rb"(?:(?:\[(?:info|warn|error|debug|verbose|trace)\]|(?:info|warn|error|debug|verbose|trace)\b)\s*)?", re.I
 )
 CLAUDE_LOG_COMPONENT = re.compile(rb"^\[(umber[-_]finch|glistening[-_]summit|sift|telemetry)\]\s+", re.I)
 CLAUDE_LOG_COMPONENT_NAMES = {
     b"umber-finch":"Umber Finch", b"glistening-summit":"Glistening Summit",
     b"sift":"Sift", b"telemetry":"Telemetry",
 }
-CLAUDE_LOG_STATUS = {
+PRIVACY_LOG_STATUS = {
     "Execution": "A log entry records a component or helper starting.",
+    "Launch initiated": "A log entry records a launch beginning. It does not establish that initialization completed.",
     "Transmission logged": "A component logged a successful submission. The payload, recipient and consent were not verified.",
     "Transmission failed or incomplete": "A component logged a failed or incomplete submission. Earlier requests may still have reached a server.",
     "Script load blocked": "The web view logged a content security policy block for a Sift script load.",
     "Privacy setting change logged": "A log entry records a privacy setting or permission change. It does not establish who authorized it.",
     "Local file text returned": "The connector returned text to the local client. These replies do not establish an outbound upload.",
 }
-CLAUDE_LOG_FILE_LIMIT = 32 * 1024 * 1024
-CLAUDE_LOG_TOTAL_LIMIT = 128 * 1024 * 1024
-CLAUDE_LOG_LINE_LIMIT = 256 * 1024
+PRIVACY_LOG_FILE_LIMIT = 32 * 1024 * 1024
+PRIVACY_LOG_TOTAL_LIMIT = 128 * 1024 * 1024
+PRIVACY_LOG_LINE_LIMIT = 256 * 1024
+PRIVACY_LOG_CHOICES = ("claude-code", "chatgpt", "codex", "whatsapp")
+LOG_ROTATION = r"\.log(?:\.[0-9]+)?(?:\.gz)?"
+LOG_UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+APP_PRIVACY_LOG_SOURCES = {
+    "Claude Code": (
+        (".claude/debug", LOG_UUID + r"\.txt(?:\.gz)?", False),
+        (".claude", r"daemon" + LOG_ROTATION, False),
+    ),
+    "ChatGPT Classic": tuple(
+        (path, r"(?:chatgpt|com\.openai\.chat)(?:[-_.][a-z0-9_-]+)?" + LOG_ROTATION, False)
+        for path in ("Library/Logs/com.openai.chat", "Library/Logs/ChatGPT",
+                     "Library/Application Support/com.openai.chat/Logs")
+    ),
+    "ChatGPT/Codex desktop (shared)": (
+        ("Library/Logs/com.openai.codex", r"codex-desktop-[a-z0-9_-]+" + LOG_ROTATION, True),
+    ),
+    "Codex CLI": (
+        (".codex/log", r"(?:codex|codex-tui|codex-app-server)" + LOG_ROTATION, False),
+        (".codex/log/tui", LOG_UUID + r"(?:\.[0-9]+)?" + LOG_ROTATION, False),
+    ),
+    "WhatsApp": tuple(
+        (path, r"whatsapp(?:[-_.][a-z0-9_-]+)?" + LOG_ROTATION, False)
+        for path in (
+            "Library/Logs/WhatsApp",
+            "Library/Application Support/WhatsApp/Logs",
+            "Library/Containers/net.whatsapp.WhatsApp/Data/Library/Logs",
+            "Library/Containers/net.whatsapp.WhatsApp/Data/Library/Application Support/WhatsApp/Logs",
+            "Library/Group Containers/group.net.whatsapp.WhatsApp.shared/Logs",
+        )
+    ),
+}
+APP_PRIVACY_LOG_EXECUTION = {
+    "Claude Code": rb"(?:claude code (?:version|started|initialized)|claude(?: code)? daemon (?:started|ready)|starting claude code)\b",
+    "ChatGPT Classic": rb"(?:chatgpt|app(?:lication)?) (?:ready|started|launched|initialized)\b",
+    "ChatGPT/Codex desktop (shared)": rb"(?:codex (?:client |app[- ]server |desktop |agent |runtime |connection )?initialized|"
+                                        rb"app[- ]server (?:process |successfully )?(?:started|ready)|application (?:ready|started)|chatgpt started)\b",
+    "Codex CLI": rb"(?:codex(?: cli)? (?:started|initialized)|(?:tui|app[- ]server) (?:started|ready)|tui startup)\b",
+    "WhatsApp": rb"(?:whatsapp(?: desktop)?|app(?:lication)?) (?:ready|started|launched|initialized)\b",
+}
 
 def now():
     return dt.datetime.now(UTC).isoformat(timespec="seconds")
@@ -250,12 +290,50 @@ def claude_log_event(kind, line, pending):
             return name, "Transmission logged"
         return None
 
-    setting = re.sub(rb"^\[(?:privacy|privacy[- ]settings|permissions)\]\s*", b"", message, flags=re.I)
-    if (re.match(rb"(?:privacy (?:settings?|preferences?)|model improvement|training consent|data sharing|data retention (?:settings?|policy)|"
-                 rb"(?:accessibility|screen recording|microphone|camera|full disk access|input monitoring) permission)"
-                 rb"\s+(?:changed|updated|enabled|disabled|granted|revoked)(?:$|[. ,:(])", setting, re.I)
-            and not re.search(rb"\b(?:failed|not changed|could not|denied|preview|dry run)\b", setting, re.I)):
+    if privacy_setting_event(message):
         return "Claude Desktop", "Privacy setting change logged"
+    return None
+
+
+def privacy_setting_event(message, extra=b""):
+    setting = re.sub(rb"^\[(?:privacy|privacy[- ]settings|permissions|data controls)\]\s*", b"", message, flags=re.I)
+    fields = (rb"privacy (?:settings?|preferences?)|model improvement|training consent|data sharing|data retention (?:settings?|policy)|"
+              rb"(?:accessibility|screen recording|microphone|camera|full disk access|input monitoring) permission")
+    return (
+        re.match(rb"(?:"+fields+extra+rb")\s+(?:changed|updated|enabled|disabled|granted|revoked)(?:$|[. ,:(])",
+                 setting, re.I)
+        and not re.search(rb"\b(?:failed|not changed|could not|denied|preview|dry run)\b", setting, re.I)
+    )
+
+
+def app_privacy_log_event(kind, line, _pending):
+    header = CLAUDE_LOG_HEADER.match(line)
+    if not header:
+        return None
+    message = line[header.end():].strip().lower()
+    # Rust targets and desktop subsystem tags can precede the event text.
+    message = re.sub(rb"^(?:codex_[a-z0-9_]+(?:::[a-z0-9_]+)*:\s*|"
+                     rb"\[(?!(?:privacy(?:[- ]settings)?|permissions|data controls|telemetry|analytics|diagnostics|device[- ]check)\])"
+                     rb"[a-z0-9][a-z0-9_ .:/-]{0,47}\]\s*){0,3}", b"", message)
+    if re.match(APP_PRIVACY_LOG_EXECUTION[kind], message):
+        return kind, "Execution"
+    if re.match(rb"launching app\b", message) and kind == "ChatGPT/Codex desktop (shared)":
+        return kind, "Launch initiated"
+    extra = (rb"|read receipts|last seen(?: visibility)?|online status visibility|profile photo visibility"
+             if kind == "WhatsApp" else rb"|computer history|data controls")
+    if privacy_setting_event(message, extra):
+        return kind, "Privacy setting change logged"
+
+    message = re.sub(rb"^\[(?:telemetry|analytics|diagnostics|device[- ]check)\]\s*", b"", message)
+    item = rb"(?:diagnostics?(?: report| payload)?|telemetry(?: report| payload| events)?|device (?:report|check report)|privacy report)"
+    if re.match(rb"(?:failed to (?:send|submit|upload) (?:the )?"+item+rb"|"+item+rb" (?:not sent|rejected|upload failed))\b",
+                message):
+        return kind, "Transmission failed or incomplete"
+    if (re.match(rb"(?:successfully (?:sent|submitted|uploaded) (?:the )?"+item+rb"|"+item+
+                 rb" (?:sent successfully|submitted successfully|uploaded successfully|accepted by (?:the )?server))(?:$|[. ,:(])",
+                 message)
+            and not re.search(rb"\b(?:failed|denied|not sent|rejected|false|preview|dry run)\b", message)):
+        return kind, "Transmission logged"
     return None
 
 
@@ -1041,32 +1119,86 @@ class Audit:
             self.error("No recognized Claude Desktop log files were found.")
             return
 
+        candidates = []
+        for filename in files:
+            base = CLAUDE_LOG_NAME.fullmatch(filename)["base"]
+            kind = next(group for group, pattern in CLAUDE_LOG_TYPES.items() if re.fullmatch(pattern, base))
+            candidates.append((root/filename, kind))
+        self.scan_privacy_logs("Claude Desktop", candidates, claude_log_event)
+
+    def app_privacy_log_check(self, label):
+        candidates = {}
+        for relative, pattern, date_shards in APP_PRIVACY_LOG_SOURCES[label]:
+            root = self.home/relative
+            if norm(root) != str(root):
+                self.error(f"A linked {label} diagnostic log location was skipped.")
+                continue
+            try:
+                info = root.stat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                self.error(f"A {label} diagnostic log location was inaccessible.")
+                continue
+            if not stat.S_ISDIR(info.st_mode):
+                self.error(f"A {label} diagnostic log location was not a directory.")
+                continue
+
+            def directory_error(_exc):
+                self.error(f"A {label} diagnostic log directory could not be listed.")
+
+            for directory, dirs, files in os.walk(root, followlinks=False, onerror=directory_error):
+                path = P(directory)
+                depth = len(path.relative_to(root).parts)
+                if date_shards and depth < 3:
+                    digits = 4 if depth == 0 else 2
+                    dirs[:] = [name for name in dirs if re.fullmatch(r"[0-9]{"+str(digits)+r"}", name)]
+                else:
+                    dirs.clear()
+                for filename in files:
+                    if not re.fullmatch(pattern, filename, re.I):
+                        continue
+                    file = path/filename
+                    try:
+                        info = file.lstat()
+                    except OSError:
+                        self.error(f"A {label} diagnostic log was unavailable.")
+                        continue
+                    if not stat.S_ISREG(info.st_mode):
+                        self.error(f"A non-regular {label} diagnostic log was skipped.")
+                        continue
+                    candidates[file] = info.st_mtime_ns
+        if not candidates:
+            self.error(f"No readable diagnostic logs with recognized filenames were found for {label}.")
+            return
+        newest = sorted(candidates, key=lambda path: (-candidates[path], path))
+        self.scan_privacy_logs(label, [(path, label) for path in newest], app_privacy_log_event)
+
+    def scan_privacy_logs(self, label, candidates, classify):
         counts = collections.Counter()
         files_read = 0
         total = 0
         seen_web = set()
-        if len(files) > 32:
-            self.error("Claude Desktop log file count limit reached (32 files).")
-        for filename in files[:32]:
-            limit = min(CLAUDE_LOG_FILE_LIMIT, CLAUDE_LOG_TOTAL_LIMIT - total)
+        if len(candidates) > 32:
+            self.error(f"{label} log file count limit reached (32 files).")
+        for path, kind in candidates[:32]:
+            limit = min(PRIVACY_LOG_FILE_LIMIT, PRIVACY_LOG_TOTAL_LIMIT - total)
             if not limit:
-                self.error("Claude Desktop total log read limit reached.")
+                self.error(f"{label} total log read limit reached.")
                 break
-            base = CLAUDE_LOG_NAME.fullmatch(filename)["base"]
-            kind = next(group for group, pattern in CLAUDE_LOG_TYPES.items() if re.fullmatch(pattern, base))
             pending = set()
             skipping_line = long_line = clipped = False
             try:
-                fd = os.open(root/filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                 with contextlib.ExitStack() as stack:
                     raw = stack.enter_context(os.fdopen(fd, "rb"))
                     if not stat.S_ISREG(os.fstat(raw.fileno()).st_mode):
                         raise ValueError("not a regular file")
-                    log = stack.enter_context(gzip.GzipFile(fileobj=raw)) if filename.endswith(".gz") else raw
+                    log = stack.enter_context(gzip.GzipFile(fileobj=raw)) if path.name.lower().endswith(".gz") else raw
                     files_read += 1
                     remaining = limit
                     while remaining:
-                        size = min(CLAUDE_LOG_LINE_LIMIT, remaining)
+                        size = min(PRIVACY_LOG_LINE_LIMIT, remaining)
                         line = log.readline(size)
                         if not line:
                             break
@@ -1074,13 +1206,13 @@ class Audit:
                         remaining -= len(line)
                         if len(line) == size and not line.endswith(b"\n"):
                             skipping_line = True
-                            long_line |= size == CLAUDE_LOG_LINE_LIMIT
+                            long_line |= size == PRIVACY_LOG_LINE_LIMIT
                             continue
                         if skipping_line:
                             skipping_line = False
                             pending.clear()
                             continue
-                        event = claude_log_event(kind, line, pending)
+                        event = classify(kind, line, pending)
                         if event and kind == "Web view":
                             key = hashlib.sha256(line.rstrip()).digest()
                             if key in seen_web:
@@ -1092,7 +1224,7 @@ class Audit:
                     if remaining == 0:
                         clipped = skipping_line or bool(log.read(1))
             except (OSError, EOFError, ValueError, zlib.error):
-                self.error(f"A Claude Desktop log in the {kind} group could not be fully read.")
+                self.error(f"A diagnostic log in the {kind} group could not be fully read.")
             if long_line:
                 self.error(f"Oversized records were skipped in the {kind} log group.")
             if clipped:
@@ -1100,14 +1232,14 @@ class Audit:
 
         for (component, event), count in sorted(counts.items()):
             self.add(
-                "Privacy findings", f"Claude Desktop logs: {component} – {event}", component,
-                identity="other:Claude Desktop log review", tags=("Privacy finding",),
-                evidence={"event": event, "matching log records": count, "interpretation": CLAUDE_LOG_STATUS[event]},
+                "Privacy findings", f"{label} logs: {component} – {event}" if label != component else f"{label} logs: {event}",
+                component, identity=f"other:{label} log review", tags=("Privacy finding",),
+                evidence={"event": event, "matching log records": count, "interpretation": PRIVACY_LOG_STATUS[event]},
             )
         self.coverage.append({
-            "check": "Claude Desktop log scope",
-            "status": "Partial" if self._errors["Claude Desktop logs"] else "Completed",
-            "detail": f"Read {files_read} of {len(files)} recognized log files or rotations. "
+            "check": f"{label} log scope",
+            "status": "Partial" if self._errors[self.current] else "Completed",
+            "detail": f"Read {files_read} of {len(candidates)} recognized log files or rotations. "
                       f"{sum(counts.values())} matched log records. Retention and log formats limit coverage.",
         })
 
@@ -1412,7 +1544,7 @@ class Audit:
                 "detail":"Skipped in targeted app scans. Use --background-items in a whole-Mac scan.",
             })
             self.coverage.append({"check":"Whole-Mac collectors","status":"Not configured",
-                                  "detail":"Targeted scan covers the selected app bundles. Process, network, persistence, browser profile and system privacy checks require a whole-Mac scan."})
+                                  "detail":"Targeted scan covers the selected app bundles. Process, network, persistence, browser profile and system privacy checks require a whole-Mac scan. Explicitly selected log checks run separately."})
         else:
             collectors = [("Running processes",self.processes),("Persistence",self.persistence)]
             if self.args.background_items:
@@ -1446,6 +1578,22 @@ class Audit:
                 "detail": "Skipped by default. Use --claude-logs in a whole-Mac scan or with a Claude Desktop target."
                           if not self.args.claude_logs else "Skipped because no Claude Desktop bundle was identified among the app targets.",
             })
+        selected = set(self.args.privacy_logs)
+        log_groups = (
+            ("Claude Code", {"claude-code"}),
+            ("ChatGPT Classic", {"chatgpt"}),
+            ("ChatGPT/Codex desktop (shared)", {"chatgpt", "codex"}),
+            ("Codex CLI", {"codex"}),
+            ("WhatsApp", {"whatsapp"}),
+        )
+        for label, flags in log_groups:
+            if flags & selected:
+                self.check(f"{label} logs", lambda: self.app_privacy_log_check(label))
+            else:
+                self.coverage.append({
+                    "check": f"{label} logs", "status": "Not configured",
+                    "detail": "Skipped. Select this app with --privacy-logs to review local diagnostics.",
+                })
         self.check("Prioritized executable inspection", self.inspect_candidates)
         if not self.targets:
             self.coverage.extend([
@@ -1459,6 +1607,7 @@ class Audit:
                 "scope":{"home":str(self.home),"uid":self.uid,"root":os.geteuid()==0,"macOS":self.macos,"deep":self.args.deep,
                          "targets":self.targets,"deferred_files":self.deferred_files,
                          "background_items":self.args.background_items,"claude_logs":self.args.claude_logs,
+                         "privacy_logs":sorted(selected),
                          "max_files":self.args.max_files,"max_entries":self.args.max_entries,"hash_limit_mb":self.args.max_hash_mb,
                          "online_hash_lookup":self.args.virustotal,"YARA":bool(self.rule),"baseline":bool(self.args.baseline)},
                 "findings":sorted(self.findings.values(), key=lambda f:(-f["entity_score"],-f["score"],f["category"],f["subject"])),
@@ -1917,6 +2066,37 @@ def self_test(args):
         ], "1")
         assert marker not in json.dumps([logs_audit.findings, logs_audit.coverage, logs_audit.inventory]).encode()
 
+        # Check all supported app layouts with synthetic diagnostics only.
+        fixture_uuid="12345678-abcd-abcd-abcd-123456789012"
+        app_fixtures={
+            f".claude/debug/{fixture_uuid}.txt": b"Claude Code started " + marker,
+            "Library/Logs/com.openai.chat/ChatGPT.log": b"[privacy] data sharing changed " + marker,
+            "Library/Logs/com.openai.codex/2026/12/25/codex-desktop-fixture.log": b"[app] Codex initialized " + marker,
+            f".codex/log/tui/{fixture_uuid}.1.log": b"[diagnostics] telemetry payload sent successfully " + marker,
+            "Library/Containers/net.whatsapp.WhatsApp/Data/Library/Logs/WhatsApp.log": b"[privacy] read receipts disabled " + marker,
+            # Conversation stores and account/session files are out of scope.
+            ".claude/projects/transcript.jsonl": b"Claude Code started " + marker,
+            ".codex/sessions/transcript.jsonl": b"Codex CLI started " + marker,
+            "Library/Logs/com.openai.chat/auth.json": b"data sharing changed " + marker,
+        }
+        for location, content in app_fixtures.items():
+            fixture=root/location
+            fixture.parent.mkdir(parents=True, exist_ok=True)
+            fixture.write_bytes(stamp+content+b"\n")
+        expanded=Audit(args)
+        expanded.home=root
+        for label in APP_PRIVACY_LOG_SOURCES:
+            expanded.check(f"{label} logs", lambda: expanded.app_privacy_log_check(label))
+        app_events={(f["subject"], f["evidence"]["event"]): f["evidence"]["matching log records"]
+                    for f in expanded.findings.values()}
+        assert app_events==dict.fromkeys([
+            ("Claude Code", "Execution"), ("ChatGPT Classic", "Privacy setting change logged"),
+            ("ChatGPT/Codex desktop (shared)", "Execution"), ("Codex CLI", "Transmission logged"),
+            ("WhatsApp", "Privacy setting change logged"),
+        ], "1")
+        assert marker not in report_html({"findings":list(expanded.findings.values()),"coverage":expanded.coverage}).encode()
+        assert fixture_uuid not in json.dumps([expanded.findings,expanded.coverage,expanded.inventory])
+
         data=demo(args)
         rows=data["inventory"]
         assert any(row["severity"]=="Critical" and "Malware indicator" in row["tags"] for row in rows)
@@ -1931,7 +2111,7 @@ def self_test(args):
         private_write(output,rendered)
         assert stat.S_IMODE(output.stat().st_mode)==0o600
         assert output.read_text()==rendered
-        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers and Umber Finch state files, opt-in log events and redaction, HTML injection safety, JSON and private file permissions.")
+        print("Self-test passed: hashing, size bounds, lsof parsing, IPv6, correlation deduplication, inventory coverage and classification, file prioritization, targeted app collection, opt-in background items, Claude privacy markers and Umber Finch state files, opt-in app log events and redaction, HTML injection safety, JSON and private file permissions.")
 
 def cli():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1946,6 +2126,8 @@ def cli():
                         help="Include sfltool login and background items (macOS may ask for administrator approval)")
     parser.add_argument("--claude-logs", action="store_true",
                         help="Review local Claude Desktop logs for privacy evidence and report only aggregate events")
+    parser.add_argument("--privacy-logs", action="append", choices=PRIVACY_LOG_CHOICES, default=[],
+                        help="Review diagnostic logs for the selected app and report aggregate events only; repeatable")
     parser.add_argument("--gatekeeper",action="store_true",help="Optional Gatekeeper assessment (may consult Apple trust services)")
     parser.add_argument("--max-files",type=int,default=1200,help="Maximum candidate file inspections (default: 1200)")
     parser.add_argument("--max-entries",type=int,default=12000,help="Maximum files visited per walked root (default: 12000)")
@@ -1963,8 +2145,8 @@ def cli():
     for name in ("max_files","max_entries","max_hash_mb","timeout","history_hours","vt_limit"):
         if getattr(args,name)<1:
             parser.error(name+" must be positive")
-    if args.claude_logs and (args.demo or args.self_test):
-        parser.error("--claude-logs requires a real scan.")
+    if (args.claude_logs or args.privacy_logs) and (args.demo or args.self_test):
+        parser.error("Privacy log options require a real scan.")
     if args.target and (args.deep or args.project or args.background_items or args.demo or args.self_test):
         parser.error("--target runs app-only collection and cannot be combined with --deep, --project, --background-items, --demo or --self-test.")
     targets = set()

@@ -79,6 +79,22 @@ open ./mac-audit-reports/claude_log_review.html
 
 The scanner reviews recognized Desktop, web-view, Filesystem connector, and Control Chrome logs. **Privacy findings** reports fixed labels and counts for recognized execution, submission, script-block, privacy-setting, and local file access events. It does not include log excerpts, private paths from log records, IDs, or payloads. A logged submission does not verify its contents or consent, and a Filesystem reply does not establish an upload. Coverage depends on retained logs and recognized formats.
 
+## Review Claude Code, ChatGPT, Codex, and WhatsApp logs
+
+Use `--privacy-logs APP` once per app. Each review is off by default.
+
+```sh
+python3 mac_security_audit_v4.py \
+  --privacy-logs claude-code --privacy-logs chatgpt \
+  --privacy-logs codex --privacy-logs whatsapp \
+  --output ./mac-audit-reports/app_privacy_logs.html
+open ./mac-audit-reports/app_privacy_logs.html
+```
+
+This checks recognized Claude Code debug and daemon logs, ChatGPT Classic diagnostics, modern shared ChatGPT/Codex desktop logs, Codex CLI and TUI logs, and readable WhatsApp plaintext diagnostics in standard macOS locations. Selecting both OpenAI options reviews the shared desktop source once and labels it as shared.
+
+The report uses fixed event labels and counts. Log text, account IDs, file paths from log records, and payloads stay out of the report. Missing, inaccessible, or capped sources appear under **Coverage & limitations**. The review does not open conversation stores, transcripts, credential files, or browser databases.
+
 ## Run a deeper scan
 
 ```sh
