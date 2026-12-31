@@ -15,7 +15,6 @@ import json
 import os
 import pathlib
 import plistlib
-import pwd
 import re
 import sqlite3
 import stat
@@ -27,6 +26,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+
+if os.name != "nt":
+    import pwd
 
 VERSION = "4.5.1"
 SCHEMA = 1
@@ -147,7 +149,8 @@ def priority(score):
 
 def threat_tags(signals):
     tags = []
-    if signals.keys() & {"local hash IOC match", "local network IOC match", "YARA match", "reputation detections"}:
+    if signals.keys() & {"local hash IOC match", "local network IOC match", "YARA match", "reputation detections",
+                         "Defender detection currently active", "Defender recorded a detection"}:
         tags.append("Malware indicator")
     if "sensitive permission granted" in signals:
         tags.append("Spyware-related signal")
@@ -379,6 +382,8 @@ def suspicious_location(path):
     return p.startswith(("/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/")) or "/Downloads/" in p or "/.Trash/" in p or "/Library/Caches/" in p
 
 class Audit:
+    platform_name = "macOS"
+
     def __init__(self, args):
         self.args = args
         self.findings = {}
@@ -398,13 +403,15 @@ class Audit:
         self.vt_count = 0
         self.rule = None
         self.home = P(args.home).expanduser().resolve() if args.home else self.user_home()
-        self.uid = self.home.stat().st_uid if self.home.exists() else os.getuid()
+        self.uid = (self.home.stat().st_uid if self.home.exists() else os.getuid()) if os.name != "nt" else None
         self.macos = ""
         self.current = ""
         self._errors = collections.Counter()
 
     @staticmethod
     def user_home():
+        if os.name == "nt":
+            return P.home()
         target = os.environ.get("SUDO_USER") if os.geteuid() == 0 else None
         try:
             return P(pwd.getpwnam(target).pw_dir) if target else P.home()
@@ -1518,9 +1525,10 @@ class Audit:
                 with self.assessing(self.args.baseline, "Baseline snapshot read"):
                     prior=read_json(self.args.baseline)
                 scope = prior.get("scope", {})
-                if (prior.get("schema") != SCHEMA or scope.get("home") != str(self.home) or
+                if (prior.get("schema") != SCHEMA or scope.get("platform", "macOS") != self.platform_name or
+                        scope.get("home") != str(self.home) or
                         tuple(sorted(scope.get("targets", []))) != self.targets):
-                    raise ValueError("baseline schema, user or app target scope differs")
+                    raise ValueError("baseline schema, platform, user or target scope differs")
                 previous=prior["baseline_index"]
                 for key,v in current.items():
                     status="New" if key not in previous else "Changed" if v["fingerprint"]!=previous[key]["fingerprint"] else ""
@@ -1606,7 +1614,7 @@ class Audit:
         index,changes=self.baseline()
         groups=self.correlate()
         return {"schema":SCHEMA,"version":VERSION,"started":self.start,"finished":now(),
-                "scope":{"home":str(self.home),"uid":self.uid,"root":os.geteuid()==0,"macOS":self.macos,"deep":self.args.deep,
+                "scope":{"platform":self.platform_name,"home":str(self.home),"uid":self.uid,"root":os.geteuid()==0,"macOS":self.macos,"deep":self.args.deep,
                          "targets":self.targets,"deferred_files":self.deferred_files,
                          "background_items":self.args.background_items,"claude_logs":self.args.claude_logs,
                          "privacy_logs":sorted(selected),"privacy_log_max_files":self.args.privacy_log_max_files,
@@ -1680,8 +1688,9 @@ const addButton=(text,onClick)=>{const b=el("button",text,"action");b.type="butt
 const formatTime=x=>{try{return new Date(x).toLocaleString()}catch{return x}};
 $("subtitle").textContent="v"+D.version+" · "+formatTime(D.finished)+" · "+D.scope.home;
 if(D.scope.targets?.length){
- $("mode").textContent="Targeted app scan";
- $("notices").append(el("div","App bundles scanned: "+D.scope.targets.join(" · "),"alert"));
+ const windows=D.scope.platform==="Windows";
+ $("mode").textContent=windows?"Targeted file scan":"Targeted app scan";
+ $("notices").append(el("div",(windows?"Local targets: ":"App bundles scanned: ")+D.scope.targets.join(" · "),"alert"));
 }
 if(D.scope.deferred_files)$("notices").append(el("div",D.scope.deferred_files+" executable candidates deferred at the file cap. See their details in Scan inventory.","alert"));
 const privacyCount=F.filter(f=>f.category==="Privacy findings").length;
@@ -1809,7 +1818,8 @@ renderItems();render();renderGroups();
 def report_html(data):
     # Prevent closing the JSON script element, including attacker-controlled paths/metadata.
     payload=json.dumps(data,ensure_ascii=True,separators=(",",":")).replace("<","\\u003c").replace(">","\\u003e").replace("&","\\u0026")
-    return HTML.replace("__DATA__",payload,1)
+    template = HTML.replace("Mac Security Audit", "Windows Security Audit") if data.get("scope", {}).get("platform") == "Windows" else HTML
+    return template.replace("__DATA__",payload,1)
 
 def demo(args):
     a=Audit(args)

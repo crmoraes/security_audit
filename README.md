@@ -1,10 +1,29 @@
-# Mac Security Audit
+# Security Audit
 
-A read-only Python scanner for macOS that collects local evidence relevant to malware and spyware investigations. It writes a standalone interactive HTML report and can save a JSON snapshot for comparison with a later scan.
+Read-only Python scanners for macOS and Windows. Both produce the same interactive HTML report, with a searchable inventory, severity filters, correlated findings, baseline changes, and coverage limitations. Use Python 3.9 or newer.
 
-Requires **macOS and Python 3.9 or later**. The default scan uses the Python standard library and built-in macOS tools. It makes no deliberate online lookups and performs no automatic remediation.
+| Platform | Entry point |
+| --- | --- |
+| macOS | [`mac_security_audit_v4.py`](mac_security_audit_v4.py) |
+| Windows 10 or 11 | [`windows_security_audit_v1.py`](windows_security_audit_v1.py) with built-in Windows PowerShell 5.1 |
 
-## Quick start
+## Windows quick start
+
+Clone or download this repository. Keep both Python files in the same folder because the Windows entry point imports the shared report and evidence model from the macOS file. From PowerShell in that folder:
+
+```powershell
+py -3 windows_security_audit_v1.py --self-test
+$report = "$env:LOCALAPPDATA\SecurityAudit\security_report.html"
+$baseline = "$env:LOCALAPPDATA\SecurityAudit\security_baseline.json"
+py -3 windows_security_audit_v1.py --output $report --json $baseline
+Invoke-Item $report
+```
+
+The Windows version reads process, service, scheduled-task, startup, TCP, Defender, firewall, and Chromium extension inventory. It hashes executable candidates and checks Authenticode signatures. Start with your normal user account and check **Coverage & limitations** for restricted collectors. The scanner does not elevate itself or start a Defender scan.
+
+Use `--deep` to add executable discovery in Downloads and the current user's local temporary folder. Use `--target PATH` for a local executable or folder, or `--demo` for a fictional report. `--help` lists the Windows options. Windows does not currently include the macOS-specific app privacy log collectors. Keep HTML and JSON reports in an access-restricted folder.
+
+## macOS quick start
 
 ```sh
 git clone https://github.com/crmoraes/security_audit.git
@@ -28,7 +47,11 @@ To preview the interface with fictional data, run `python3 mac_security_audit_v4
 - **Findings** shows individual observations and their scores. **Correlated entities** groups related evidence, such as a file signature check and a running process.
 - **Coverage & limitations** shows which checks were blocked, skipped, or limited by scan settings. A malware indicator warrants verification, and a spyware-related permission can be used by legitimate software. “No indicators found” applies to the checks performed.
 
-## Include registered login and background items
+## macOS scan options
+
+The examples below use the macOS entry point.
+
+### Include registered login and background items
 
 The default and deep scans skip Apple's `sfltool dumpbtm`. The report lists **Background items (sfltool)** as **Not configured** under **Coverage & limitations**. The other persistence checks still run.
 
@@ -39,7 +62,7 @@ python3 mac_security_audit_v4.py --background-items \
   --output ./mac-audit-reports/background_items.html
 ```
 
-## Recheck specific apps
+### Recheck specific apps
 
 Repeat `--target` to verify selected app bundles and inspect their executables. The main executables are inspected before nested code.
 
@@ -53,7 +76,7 @@ open ./mac-audit-reports/targeted_apps.html
 
 Run a whole-Mac scan for process, network, privacy-permission, and browser-extension checks.
 
-## Check Claude Desktop privacy references
+### Check Claude Desktop privacy references
 
 A normal or deep scan checks detected Claude Desktop bundles. To scan Claude Desktop on its own:
 
@@ -67,7 +90,7 @@ The scanner checks up to 256 MiB per archive in `app.asar` and `ion-dist.asar` f
 
 Whole-Mac scans and targeted Claude Desktop scans also check for the three known Umber Finch state filenames in the selected user’s `Library/Application Support/Claude` folder. They report the filename and file type without opening those files. A bundle reference or state filename alone cannot establish that code ran or sent data. [Anthropic’s explanation of the test](https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude)
 
-## Review Claude Desktop logs
+### Review Claude Desktop logs
 
 Use `--claude-logs` to add a local log review. Without the flag, the check is skipped and noted under **Coverage & limitations**.
 
@@ -79,7 +102,7 @@ open ./mac-audit-reports/claude_log_review.html
 
 The scanner reviews recognized Desktop, web-view, Filesystem connector, and Control Chrome logs. **Privacy findings** reports fixed labels and counts for recognized execution, submission, script-block, privacy-setting, and local file access events. It does not include log excerpts, private paths from log records, IDs, or payloads. A logged submission does not verify its contents or consent, and a Filesystem reply does not establish an upload. Coverage depends on retained logs and recognized formats.
 
-## Review Claude Code, ChatGPT, Codex, and WhatsApp logs
+### Review Claude Code, ChatGPT, Codex, and WhatsApp logs
 
 Use `--privacy-logs APP` once per app. Each review is off by default.
 
@@ -105,7 +128,7 @@ python3 mac_security_audit_v4.py \
 
 The flag changes only the file count. Log review still requires opt-in, and separate limits of 32 MiB per file and 128 MiB per source still apply. Check **Coverage & limitations** for the number of recognized files read.
 
-## Run a deeper scan
+### Run a deeper scan
 
 ```sh
 python3 mac_security_audit_v4.py --deep \
