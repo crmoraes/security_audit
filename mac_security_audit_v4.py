@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = "4.5.0"
+VERSION = "4.5.1"
 SCHEMA = 1
 P = pathlib.Path
 UTC = dt.timezone.utc
@@ -1179,9 +1179,11 @@ class Audit:
         files_read = 0
         total = 0
         seen_web = set()
-        if len(candidates) > 32:
-            self.error(f"{label} log file count limit reached (32 files).")
-        for path, kind in candidates[:32]:
+        file_cap = self.args.privacy_log_max_files
+        if len(candidates) > file_cap:
+            self.error(f"{label} log file count limit reached ({file_cap} files); "
+                       f"{len(candidates) - file_cap} beyond the configured cap.")
+        for path, kind in candidates[:file_cap]:
             limit = min(PRIVACY_LOG_FILE_LIMIT, PRIVACY_LOG_TOTAL_LIMIT - total)
             if not limit:
                 self.error(f"{label} total log read limit reached.")
@@ -1607,7 +1609,7 @@ class Audit:
                 "scope":{"home":str(self.home),"uid":self.uid,"root":os.geteuid()==0,"macOS":self.macos,"deep":self.args.deep,
                          "targets":self.targets,"deferred_files":self.deferred_files,
                          "background_items":self.args.background_items,"claude_logs":self.args.claude_logs,
-                         "privacy_logs":sorted(selected),
+                         "privacy_logs":sorted(selected),"privacy_log_max_files":self.args.privacy_log_max_files,
                          "max_files":self.args.max_files,"max_entries":self.args.max_entries,"hash_limit_mb":self.args.max_hash_mb,
                          "online_hash_lookup":self.args.virustotal,"YARA":bool(self.rule),"baseline":bool(self.args.baseline)},
                 "findings":sorted(self.findings.values(), key=lambda f:(-f["entity_score"],-f["score"],f["category"],f["subject"])),
@@ -2097,6 +2099,26 @@ def self_test(args):
         assert marker not in report_html({"findings":list(expanded.findings.values()),"coverage":expanded.coverage}).encode()
         assert fixture_uuid not in json.dumps([expanded.findings,expanded.coverage,expanded.inventory])
 
+        capped=Audit(args)
+        capped.home=root
+        log=root/"Library/Logs/com.openai.chat/ChatGPT.log"
+        another=log.with_name("ChatGPT.1.log")
+        another.write_bytes(stamp+b"ChatGPT started\n")
+        before_cap=args.privacy_log_max_files
+        try:
+            args.privacy_log_max_files=1
+            capped.check("ChatGPT Classic logs", lambda: capped.app_privacy_log_check("ChatGPT Classic"))
+            assert len(capped.findings)==1
+            assert any("Read 1 of 2" in c["detail"] and c["status"]=="Partial" for c in capped.coverage)
+            args.privacy_log_max_files=2
+            uncapped=Audit(args)
+            uncapped.home=root
+            uncapped.check("ChatGPT Classic logs", lambda: uncapped.app_privacy_log_check("ChatGPT Classic"))
+            assert len(uncapped.findings)==2
+            assert any("Read 2 of 2" in c["detail"] and c["status"]=="Completed" for c in uncapped.coverage)
+        finally:
+            args.privacy_log_max_files=before_cap
+
         data=demo(args)
         rows=data["inventory"]
         assert any(row["severity"]=="Critical" and "Malware indicator" in row["tags"] for row in rows)
@@ -2128,6 +2150,8 @@ def cli():
                         help="Review local Claude Desktop logs for privacy evidence and report only aggregate events")
     parser.add_argument("--privacy-logs", action="append", choices=PRIVACY_LOG_CHOICES, default=[],
                         help="Review diagnostic logs for the selected app and report aggregate events only; repeatable")
+    parser.add_argument("--privacy-log-max-files", type=int, default=32, metavar="N",
+                        help="Maximum diagnostic log files per opted-in source (default: 32)")
     parser.add_argument("--gatekeeper",action="store_true",help="Optional Gatekeeper assessment (may consult Apple trust services)")
     parser.add_argument("--max-files",type=int,default=1200,help="Maximum candidate file inspections (default: 1200)")
     parser.add_argument("--max-entries",type=int,default=12000,help="Maximum files visited per walked root (default: 12000)")
@@ -2142,7 +2166,7 @@ def cli():
     parser.add_argument("--demo",action="store_true",help="Create synthetic interactive report, do not scan the Mac")
     parser.add_argument("--self-test",action="store_true",help="Run local synthetic assertions, do not scan the Mac")
     args=parser.parse_args()
-    for name in ("max_files","max_entries","max_hash_mb","timeout","history_hours","vt_limit"):
+    for name in ("max_files","max_entries","max_hash_mb","timeout","history_hours","vt_limit","privacy_log_max_files"):
         if getattr(args,name)<1:
             parser.error(name+" must be positive")
     if (args.claude_logs or args.privacy_logs) and (args.demo or args.self_test):

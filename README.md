@@ -95,6 +95,16 @@ This checks recognized Claude Code debug and daemon logs, ChatGPT Classic diagno
 
 The report uses fixed event labels and counts. Log text, account IDs, file paths from log records, and payloads stay out of the report. Missing, inaccessible, or capped sources appear under **Coverage & limitations**. The review does not open conversation stores, transcripts, credential files, or browser databases.
 
+The default privacy log file cap is **32 per opted-in source**. Increase it with `--privacy-log-max-files N`, for example to review up to 200 files from the shared ChatGPT/Codex desktop source:
+
+```sh
+python3 mac_security_audit_v4.py \
+  --target "/Applications/ChatGPT.app" --privacy-logs chatgpt \
+  --privacy-log-max-files 200 --output ./mac-audit-reports/desktop_privacy_logs.html
+```
+
+The flag changes only the file count. Log review still requires opt-in, and separate limits of 32 MiB per file and 128 MiB per source still apply. Check **Coverage & limitations** for the number of recognized files read.
+
 ## Run a deeper scan
 
 ```sh

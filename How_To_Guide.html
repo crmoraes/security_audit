@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Mac Security Audit 4.5.0 — User Guide</title>
+<title>Mac Security Audit 4.5.1 — User Guide</title>
 <style>
 :root{color-scheme:light;--bg:#f6f7f8;--paper:#fff;--text:#17232e;--muted:#596775;--line:#dce3e8;--teal:#096965;--soft:#e5f4f1;--code:#17232d;--codeText:#e9f4f4;--warn:#8b4e13;--warnBg:#fff5e5;--danger:#a12532}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a20;--paper:#1b2831;--text:#edf4f7;--muted:#b0c1ca;--line:#384950;--teal:#75e0ca;--soft:#24443e;--code:#111a21;--codeText:#edf4f7;--warn:#ffca8f;--warnBg:#392e20;--danger:#ff9ca8}}
@@ -13,12 +13,12 @@
 </head>
 <body>
 <div class="layout">
-<aside class="sidebar"><div class="brand"><div class="logo" aria-hidden="true">⌘</div><div>Mac Security Audit<br><small>4.5.0 · User guide</small></div></div>
+<aside class="sidebar"><div class="brand"><div class="logo" aria-hidden="true">⌘</div><div>Mac Security Audit<br><small>4.5.1 · User guide</small></div></div>
 <nav aria-label="Guide contents">
 <a href="#start">Quick start</a><a href="#setup">Setup & permissions</a><a href="#scans">Scan recipes</a><a href="#report">Read the report</a><a href="#baseline">Baseline comparison</a><a href="#intelligence">Threat intelligence</a><a href="#options">Command reference</a><a href="#verify">Verify your scan</a><a href="#troubleshoot">Troubleshooting</a><a href="#response">Next steps & privacy</a>
 </nav><button class="print" onclick="window.print()">Print / save PDF</button></aside>
 <main>
-<header class="hero"><div class="eyebrow">Operating guide · Version 4.5.0</div><h1>Scan your Mac.<br>Understand the findings.</h1><p class="lead">A practical reference for collecting local security evidence, reviewing the interactive HTML report, comparing scans and checking that a scan completed correctly.</p><div class="meta"><span class="tag">macOS</span><span class="tag">Python 3.9+</span><span class="tag">Read-only collection</span><span class="tag">HTML + optional JSON</span></div></header>
+<header class="hero"><div class="eyebrow">Operating guide · Version 4.5.1</div><h1>Scan your Mac.<br>Understand the findings.</h1><p class="lead">A practical reference for collecting local security evidence, reviewing the interactive HTML report, comparing scans and checking that a scan completed correctly.</p><div class="meta"><span class="tag">macOS</span><span class="tag">Python 3.9+</span><span class="tag">Read-only collection</span><span class="tag">HTML + optional JSON</span></div></header>
 <section id="start"><h2>Quick start</h2>
 <p>Use a Terminal window on your Mac. Save the Python file and keep reports in a private directory. Clone this repository and run the commands from its folder. If you downloaded the Python file separately, open Terminal in the folder where you saved it.</p>
 <div class="codebox"><div class="codehead">Terminal · preparation</div><pre><code>git clone https://github.com/crmoraes/security_audit.git
@@ -29,9 +29,9 @@ python3 mac_security_audit_v4.py --self-test</code></pre></div>
 <div class="codebox"><div class="codehead">Terminal · first scan</div><pre><code>umask 077
 mkdir -p ./mac-audit-reports
 python3 mac_security_audit_v4.py \
-  --output ./mac-audit-reports/security_report_4_5_0.html \
-  --json ./mac-audit-reports/security_baseline_4_5_0.json
-open ./mac-audit-reports/security_report_4_5_0.html</code></pre></div>
+  --output ./mac-audit-reports/security_report_4_5_1.html \
+  --json ./mac-audit-reports/security_baseline_4_5_1.json
+open ./mac-audit-reports/security_report_4_5_1.html</code></pre></div>
 <div class="flow"><div class="card"><h3>1. Collect</h3><p>Run the Python scanner in Terminal.</p></div><div class="arrow">→</div><div class="card"><h3>2. Review</h3><p>Open interactive HTML in a browser.</p></div><div class="arrow">→</div><div class="card"><h3>3. Compare</h3><p>Keep the full JSON if you want to compare this scan with a future one.</p></div></div>
 <div class="note"><strong>First-time checklist:</strong><ul class="checklist"><li><input type="checkbox" aria-label="Python ready">Python 3.9 or newer is installed.</li><li><input type="checkbox" aria-label="Self-test passed">Self-test passed.</li><li><input type="checkbox" aria-label="HTML generated">HTML report opens locally.</li><li><input type="checkbox" aria-label="JSON retained">Full JSON snapshot retained in a private folder.</li><li><input type="checkbox" aria-label="Coverage reviewed">Coverage &amp; limitations reviewed.</li></ul></div>
 </section>
@@ -52,8 +52,8 @@ open demo.html</code></pre></div>
   --max-hash-mb 256 \
   --history-hours 72 \
   --timeout 60 \
-  --output ./mac-audit-reports/security_report_deep_4_5_0.html \
-  --json ./mac-audit-reports/security_deep_4_5_0.json</code></pre></div>
+  --output ./mac-audit-reports/security_report_deep_4_5_1.html \
+  --json ./mac-audit-reports/security_deep_4_5_1.json</code></pre></div>
 <p>The scanner gathers candidates before spending the file inspection budget. Running or persistent code, browser native messaging hosts, permission-linked executables and app entry points are processed ahead of bulk nested code. Unusual locations and world-writable permissions move files forward within their priority group.</p>
 <p>This example sets <code>--max-files 13000</code>. Raise it to inspect more discovered candidates. <code>--max-entries</code> controls how many files are visited per directory walk. Check the deferred count and directory limitations in the HTML report to see which limit affected your run.</p>
 <h3>C. Recheck WhatsApp and Chrome</h3>
@@ -81,7 +81,7 @@ open ./mac-audit-reports/claude_privacy.html</code></pre></div>
   --output ./mac-audit-reports/claude_log_review.html
 open ./mac-audit-reports/claude_log_review.html</code></pre></div>
 <p>Look under <strong>Privacy findings</strong> for fixed event labels and counts. The check distinguishes component starts, logged successful or failed submissions, Sift script blocks, explicit privacy setting changes, and Filesystem connector replies that returned text locally. It leaves log text, file paths from log records, identifiers, and payloads out of the report. A logged event alone cannot establish who approved it or what reached a server.</p>
-<p><strong>Coverage &amp; limitations</strong> shows whether the check was skipped and how many files it read. The check reads up to 32 recognized files, up to 32 MiB per file and 128 MiB total. Oversized records, missing logs and rotated or unrecognized formats can leave gaps.</p>
+<p><strong>Coverage &amp; limitations</strong> shows whether the check was skipped and how many files it read. The check reads up to 32 recognized files by default. Set <code>--privacy-log-max-files N</code> to change this file count. Separate limits of 32 MiB per file and 128 MiB per source still apply. Oversized records, missing logs and rotated or unrecognized formats can leave gaps.</p>
 <h3>F. Review other apps’ diagnostic logs</h3>
 <p>Use <code>--privacy-logs</code> for each app you want to check. All are off by default. These checks use the selected user’s standard log locations and can accompany a whole-Mac scan or a targeted bundle scan.</p>
 <div class="codebox"><div class="codehead">Terminal · select apps for log review</div><pre><code>python3 mac_security_audit_v4.py \
@@ -95,7 +95,12 @@ open ./mac-audit-reports/app_privacy_logs.html</code></pre></div>
 <tr><td><code>codex</code></td><td>Recognized CLI and TUI logs under <code>~/.codex/log</code> plus the shared desktop logs. Selecting both OpenAI options checks the shared logs once.</td></tr>
 <tr><td><code>whatsapp</code></td><td>Recognized plaintext diagnostics from standard WhatsApp log locations, including its app container if readable.</td></tr>
 </tbody></table></div>
-<p><strong>Privacy findings</strong> shows recognized launch, explicit diagnostic submission, and privacy-setting events as fixed labels and counts. Shared desktop events keep a shared label. The review does not open conversation stores, transcripts, browser databases, or credentials. It reports missing or blocked diagnostics and scan limits under <strong>Coverage &amp; limitations</strong>. Reads are capped per source at 32 files, 32 MiB per file and 128 MiB total. Custom log directories and unsupported formats fall outside this check.</p>
+<p><strong>Privacy findings</strong> shows recognized launch, explicit diagnostic submission, and privacy-setting events as fixed labels and counts. Shared desktop events keep a shared label. The review does not open conversation stores, transcripts, browser databases, or credentials. It reports missing or blocked diagnostics and scan limits under <strong>Coverage &amp; limitations</strong>. The default file cap is 32 per selected source. Raise it with <code>--privacy-log-max-files N</code>. The separate byte limits are 32 MiB per file and 128 MiB per source. Custom log directories and unsupported formats fall outside this check.</p>
+<p>For a larger shared ChatGPT/Codex desktop archive, run the ChatGPT log review with a higher file cap. The shared desktop source is scanned once even when you also select <code>codex</code>.</p>
+<div class="codebox"><div class="codehead">Terminal · review up to 200 desktop log files</div><pre><code>python3 mac_security_audit_v4.py \
+  --target "/Applications/ChatGPT.app" --privacy-logs chatgpt \
+  --privacy-log-max-files 200 --output ./mac-audit-reports/desktop_privacy_logs.html
+open ./mac-audit-reports/desktop_privacy_logs.html</code></pre></div>
 <h3>G. Optional Gatekeeper assessment</h3><p>Additional Gatekeeper assessment of eligible app bundles. The OS may contact Apple trust services; this is not equivalent to a complete notarization audit.</p>
 <div class="codebox"><div class="codehead">Terminal</div><pre><code>python3 mac_security_audit_v4.py --gatekeeper \
   --output ./mac-audit-reports/gatekeeper.html</code></pre></div>
@@ -149,7 +154,7 @@ open ./mac-audit-reports/app_privacy_logs.html</code></pre></div>
 <section id="baseline"><h2>Baseline comparison</h2><p>Use the complete JSON produced by <code>--json</code>. A baseline is a prior observation, not an independently verified known-good device state. Preserve it as evidence rather than overwriting it.</p>
 <div class="codebox"><div class="codehead">Terminal · compare against prior run</div><pre><code>python3 mac_security_audit_v4.py \
   --deep --max-files 13000 --max-entries 50000 --max-hash-mb 256 --history-hours 72 --timeout 60 \
-  --baseline ./mac-audit-reports/security_deep_4_5_0.json \
+  --baseline ./mac-audit-reports/security_deep_4_5_1.json \
   --json ./mac-audit-reports/security_followup.json \
   --output ./mac-audit-reports/security_followup.html</code></pre></div>
 <div class="table-wrap"><table><thead><tr><th>Status</th><th>Meaning</th></tr></thead><tbody><tr><td>New</td><td>Stable finding ID was not observed in the preceding snapshot.</td></tr><tr><td>Changed</td><td>Same finding ID, but collected evidence has a different fingerprint.</td></tr><tr><td>Not observed</td><td>The prior record was absent from this scan. It may be removed, inaccessible or outside the scan scope.</td></tr></tbody></table></div>
@@ -199,6 +204,7 @@ unset VT_API_KEY</code></pre></div>
 <tr><td><code>--background-items</code></td><td>Off</td><td>Read the login and background item registry using sfltool. macOS may ask for administrator approval.</td></tr>
 <tr><td><code>--claude-logs</code></td><td>Off</td><td>Review local Claude Desktop logs and report aggregate privacy events. Use with a whole-Mac scan or a Claude Desktop target.</td></tr>
 <tr><td><code>--privacy-logs APP</code></td><td>Off</td><td>Review recognized local diagnostics for <code>claude-code</code>, <code>chatgpt</code>, <code>codex</code> or <code>whatsapp</code>. Repeat to select multiple apps.</td></tr>
+<tr><td><code>--privacy-log-max-files N</code></td><td>32</td><td>Maximum diagnostic log files per opted-in source. This option does not enable log checks.</td></tr>
 <tr><td><code>--gatekeeper</code></td><td>Off</td><td>Assess eligible app bundles; may involve Apple trust services.</td></tr>
 <tr><td><code>--max-files N</code></td><td>1200</td><td>Maximum unique candidate files inspected after prioritization. Deferred candidates remain in the inventory.</td></tr>
 <tr><td><code>--max-entries N</code></td><td>12000</td><td>Maximum files visited per bounded directory walk.</td></tr>
@@ -217,11 +223,11 @@ unset VT_API_KEY</code></pre></div>
 <section id="verify"><h2>Verify that your scan worked correctly</h2>
 <ol>
 <li>Run <code>python3 mac_security_audit_v4.py --self-test</code>. Look for <code>Self-test passed</code>. The self-test uses synthetic data to check inventory coverage, classifications, inspection priority, app targeting, score correlation and report generation.</li>
-<li>After scanning, open the HTML path printed in Terminal. Check the report header for <strong>v4.5.0</strong> and the expected scan time and home folder.</li>
+<li>After scanning, open the HTML path printed in Terminal. Check the report header for <strong>v4.5.1</strong> and the expected scan time and home folder.</li>
 <li>In <strong>Scan inventory</strong>, expand a known item and check its recorded checks and limitations. Review <strong>Coverage &amp; limitations</strong> for inaccessible collectors and scan caps.</li>
 <li>If you save a full JSON snapshot for comparison, generate it with <code>--json</code> in the same invocation as the HTML report.</li>
 </ol>
-<p>The original <code>verify_mac_security_audit.py</code> utility requires version 4.0.0 reports. Use the built-in self-test and the report checks above for 4.5.0.</p>
+<p>The original <code>verify_mac_security_audit.py</code> utility requires version 4.0.0 reports. Use the built-in self-test and the report checks above for 4.5.1.</p>
 </section>
 <section id="troubleshoot"><h2>Troubleshooting</h2>
 <details open><summary>Terminal prints a file-not-found error</summary><p>Run <code>pwd</code> and <code>ls</code> in the folder where you saved the scanner. Use the precise name, including any "(1)" suffix, and quote it when it contains parentheses or spaces.</p></details>
@@ -240,7 +246,7 @@ unset VT_API_KEY</code></pre></div>
 <p>The scanner never automatically removes files, terminates processes or revokes privacy grants. Do not delete an unfamiliar system component merely because it appears in the inventory.</p>
 <div class="note"><strong>Handle reports as confidential.</strong> They can include application paths, local account identifiers, network addresses, permissions, fingerprints and other revealing metadata. Review and redact selected findings before sharing them.</div>
 <h3>Known limitations of V4</h3><ul><li>One-time snapshot, not continuous monitoring. It does not reliably detect short-lived threats, historical credential-store access, all forms of surveillance or memory-only malware.</li><li>Protection and privilege boundaries can limit access. Protected system executables are not individually hashed in routine process/persistence checks.</li><li>Correlations are best-effort and can miss shared components or combine related app bundle code. Scores are illustrative heuristics rather than validated detection probabilities.</li><li>YARA and IOC coverage depends on the quality of your supplied rules or indicators. External reputation is optional.</li><li>A report with no high-risk findings does not establish that the Mac is clean.</li></ul>
-</section><footer>Mac Security Audit 4.5.0 · User guide. Sample findings in this guide are fictional.</footer>
+</section><footer>Mac Security Audit 4.5.1 · User guide. Sample findings in this guide are fictional.</footer>
 </main></div>
 <script>
 for(const box of document.querySelectorAll('.codebox')){const b=document.createElement('button');b.className='copy';b.type='button';b.textContent='Copy';b.setAttribute('aria-label','Copy command or example');box.querySelector('.codehead').append(b);b.addEventListener('click',async()=>{const text=box.querySelector('code').textContent;try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text)}else{const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.left='-10000px';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy')}b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}catch(e){const range=document.createRange();range.selectNodeContents(box.querySelector('code'));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);b.textContent='Selected';setTimeout(()=>b.textContent='Copy',1500)}})}
